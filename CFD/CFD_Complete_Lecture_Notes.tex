@@ -1,0 +1,1333 @@
+\documentclass[11pt,a4paper,oneside]{article}
+\usepackage[margin=2.15cm,headheight=15pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{microtype}
+\usepackage{booktabs,array,longtable,multicol}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,decorations.pathreplacing,positioning}
+\usepackage{tcolorbox}
+\tcbuselibrary{breakable,skins}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\hypersetup{colorlinks=true,linkcolor=blue!55!black,urlcolor=blue!55!black,bookmarksnumbered=true,pdftitle={Numerical Methods for Compressible Fluid Dynamics -- Complete Lecture Notes}}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize Numerical Methods for Compressible Fluid Dynamics}
+\fancyhead[R]{\footnotesize Expanded study notes}
+\fancyfoot[C]{\thepage}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\allowdisplaybreaks
+\numberwithin{equation}{section}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\Dt}{\Delta t}
+\newcommand{\Dx}{\Delta x}
+\newcommand{\Dy}{\Delta y}
+\newcommand{\U}{\bm U}
+\newcommand{\V}{\bm V}
+\newcommand{\F}{\bm F}
+\newcommand{\G}{\bm G}
+\newcommand{\I}{\bm I}
+\newcommand{\vv}{\bm v}
+\newcommand{\nn}{\bm n}
+\newcommand{\grad}{\nabla}
+\newcommand{\avg}[1]{\overline{#1}}
+\newcommand{\abs}[1]{\left\lvert#1\right\rvert}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\newcommand{\jump}[1]{\left[\!\left[ #1\right]\!\right]}
+\newcommand{\half}{\tfrac12}
+\newcommand{\CFL}{\mathrm{CFL}}
+\newcommand{\order}{\mathcal O}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\sstar}{\ast}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{definition}[theorem]{Definition}
+\newtcolorbox{keybox}[1][]{enhanced,breakable,colback=blue!2,colframe=blue!55!black,boxrule=0.55pt,arc=1.5mm,title={Key result},fonttitle=\bfseries,#1}
+\newtcolorbox{intuition}[1][]{enhanced,breakable,colback=green!2,colframe=green!35!black,boxrule=0.5pt,arc=1.5mm,title={Why this works},fonttitle=\bfseries,#1}
+\newtcolorbox{warningbox}[1][]{enhanced,breakable,colback=orange!2,colframe=orange!70!black,boxrule=0.55pt,arc=1.5mm,title={Common pitfall},fonttitle=\bfseries,#1}
+\newtcolorbox{worked}[1][]{enhanced,breakable,colback=gray!2,colframe=gray!65,boxrule=0.5pt,arc=1.5mm,title={Worked example},fonttitle=\bfseries,#1}
+\lstdefinestyle{cfcode}{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,rulecolor=\color{gray!40},numbers=left,numberstyle=\tiny\color{gray},showstringspaces=false,keywordstyle=\color{blue!60!black},commentstyle=\color{green!45!black},morekeywords={auto,double,int,for,while,if,else,return,struct,std,vector,void,const}}
+\lstset{style=cfcode}
+\title{\vspace{-1.2em}\textbf{Numerical Methods for Compressible Fluid Dynamics}\\[0.4em]\large Complete, Derivation-Based Lecture Notes\\[0.5em]\normalsize From conservation laws to multidimensional Euler solvers}
+\author{Expanded study guide from the supplied Cambridge course materials}
+\date{Michaelmas Term 2026 \quad | \quad Version 5 November 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+These independent study notes synthesise the current Lecture 1--5 slides and Practical 1--4 sheets, supplemented by archived 2024--25 Lectures 5--6 and Practical 5--6, the older 2020--23 material and introductory practical slides. They are organised by mathematical dependency rather than slide number. The aim is to supply \emph{derivations, explanations, exact formulas, algorithmic details and verification exercises} in a single, compilable \LaTeX{} source file. The sections on exact and approximate Euler Riemann solvers and multidimensional modelling cover the later material in the supplied archive; they should not be mistaken for a claim that all these topics had already been taught in 2026 by the date above. Symbols have been standardised to avoid the common ambiguity between velocity and the vector of conserved quantities.
+\end{abstract}
+\tableofcontents
+\newpage
+
+\section{Roadmap, notation and modelling philosophy}
+\subsection{The hierarchy of models}
+The computational task is not to approximate an arbitrary PDE in isolation. We start with physical conservation principles, decide which effects matter at the length and time scales of interest, derive a \emph{continuum model}, and only then choose a discretisation that preserves the relevant structure. The hierarchy studied is
+\[
+\boxed{\text{Navier--Stokes}\quad\longrightarrow\quad\text{Euler}\quad\longrightarrow\quad\text{advection/Burgers}}\quad\longrightarrow\quad\boxed{\text{numerical conservation laws}}.
+\]
+For the rest of the course the canonical equation is
+\begin{equation}\label{eq:generic}
+\boxed{\partial_t\U+\partial_x\F(\U)=\bm0}
+\end{equation}
+where \(\U\in\mathbb R^m\) is a scalar or vector of \emph{conserved variables} and \(\F(\U)\) is the physical flux. In several dimensions, replace \(\partial_x\F\) by the divergence of direction-dependent fluxes.
+
+\subsection{Notation dictionary}
+\begin{center}\small
+\begin{longtable}{@{}p{0.18\linewidth}p{0.75\linewidth}@{}}\toprule
+Symbol & Meaning\\\midrule
+\endhead
+\(\rho\) & Mass density, kg\,m\(^{-3}\)\\
+\(\vv\), \(v\) & Fluid velocity vector, or its 1D component \(v\), m\,s\(^{-1}\)\\
+\(u\) & \emph{Scalar unknown} in advection/Burgers, \emph{not} necessarily velocity; some books instead write fluid velocity as \(u\)\\
+\(\U\) & Vector of conserved variables (for 1D Euler, \((\rho,\rho v,E)^T\))\\
+\(\V\) & Vector of primitive Euler variables \((\rho,v,p)^T\)\\
+\(p\) & Thermodynamic pressure\\
+\(\eps\) & Specific internal energy (energy per unit mass)\\
+\(E\) & Total energy \emph{density} (per unit volume), \(E=\rho\eps+\half\rho\abs{\vv}^2\)\\
+\(s\) & Specific thermodynamic entropy; \emph{not} a numerical source term\\
+\(\bm S\) & Source term vector in a more general balance law\\
+\(\bm q\) & Heat flux vector, often \(\bm q=-\kappa\nabla T\); some slides also use lower-case \(q\) for a prescribed heat source\\
+\(\bm\tau\) & Viscous/deviatoric stress tensor\\
+\(\gamma\) & Heat-capacity ratio \(c_p/c_v\); 1.4 in the practical shock tubes\\
+\(c\) & Local sound speed, \(c=\sqrt{\gamma p/\rho}\) for an ideal gas\\
+\(S\), \(s_\mathrm{shock}\) & Speed of a moving discontinuity; unrelated to entropy \(s\)\\
+\(\Dx,\Dt\) & Grid spacing and time step\\
+\(\avg{\U}_i^n\) & Cell average in cell \(i\) at time level \(n\)\\
+\(\widehat{\F}_{i+1/2}\) & \emph{Numerical} flux across interface \(x_{i+1/2}\), generally not \(\F(\avg{\U}_i)\)\\
+\(C\) & Courant number; \(C=a\Dt/\Dx\) for signed scalar advection\\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\begin{warningbox}
+The appearance of \(1/2\) in \(\half\rho v^2\) is physical kinetic energy per unit volume. It does \emph{not} vanish in the Euler equations; it is absorbed into \(E\). The index \(i+1/2\), by contrast, denotes a \emph{cell face}, not multiplication by one half. A superscript \(n+1/2\) denotes a half-time state.
+\end{warningbox}
+
+\section{From continuum physics to conservation laws}
+\subsection{Mass, momentum and total energy}
+For a stationary control volume \(\Omega\) with outward normal \(\nn\), conservation of mass gives
+\[
+\frac{\dd}{\dd t}\int_\Omega\rho\,\dd V
+=-\int_{\partial\Omega}\rho\vv\cdot\nn\,\dd A.
+\]
+Using the divergence theorem, and assuming the control volume is arbitrary,
+\begin{equation}\label{eq:mass}
+\boxed{\partial_t\rho+\nabla\cdot(\rho\vv)=0.}
+\end{equation}
+Momentum can change due to mass transport, surface pressure, viscous stress and body force \(\bm b\) per unit mass:
+\begin{equation}\label{eq:ns-momentum}
+\partial_t(\rho\vv)+\nabla\cdot(\rho\vv\otimes\vv+p\I)
+=\nabla\cdot\bm\tau+\rho\bm b.
+\end{equation}
+The dyadic product \(\vv\otimes\vv\) has components \((\vv\otimes\vv)_{ij}=v_iv_j\); pressure contributes \(p\I\) because an isotropic stress produces normal pressure forces. Total energy per unit volume is
+\begin{equation}\label{eq:Edef}
+E=\rho\eps+\frac12\rho\abs{\vv}^2.
+\end{equation}
+With Fourier conduction \(\bm q=-\kappa\nabla T\), a usual total-energy equation is
+\begin{equation}\label{eq:ns-energy}
+\partial_t E+\nabla\cdot[(E+p)\vv]
+=\nabla\cdot(\kappa\nabla T)+\nabla\cdot(\bm\tau\cdot\vv)+\rho\bm b\cdot\vv.
+\end{equation}
+Here \(\kappa\) is thermal conductivity. More complicated models add chemistry, radiation, electromagnetism or interfacial forces.
+
+\subsection{What happens in the inviscid limit?}
+Neglect viscous stresses, heat conduction and external forcing:
+\(\bm\tau=\bm0\), \(\kappa\nabla T\approx\bm0\), \(\bm b=\bm0\). Equations \eqref{eq:mass}--\eqref{eq:ns-energy} then reduce to the \emph{compressible Euler equations}:
+\begin{keybox}
+\begin{align}
+\partial_t\rho+\nabla\cdot(\rho\vv)&=0,\\
+\partial_t(\rho\vv)+\nabla\cdot(\rho\vv\otimes\vv+p\I)&=\bm0,\\
+\partial_t E+\nabla\cdot[(E+p)\vv]&=0.
+\end{align}
+The models are conservative but nonlinear. They describe advection, compression, expansion and shocks without resolving molecular viscosity.
+\end{keybox}
+
+\subsection{The incompressible and constant-velocity reductions}
+Expand mass conservation using the product rule:
+\[
+\partial_t\rho+\vv\cdot\nabla\rho+\rho\nabla\cdot\vv=0.
+\]
+Introduce the \emph{material derivative}
+\begin{equation}\label{eq:material}
+\frac{D}{Dt}=\partial_t+\vv\cdot\nabla.
+\end{equation}
+Therefore
+\begin{equation}\label{eq:massmaterial}
+\boxed{\frac{D\rho}{Dt}=-\rho\nabla\cdot\vv.}
+\end{equation}
+This means positive divergence corresponds to local expansion and density loss. If density is constant \emph{along fluid trajectories}, then \(D\rho/Dt=0\) implies \(\nabla\cdot\vv=0\) for \(\rho>0\). For constant-density Newtonian flow with kinematic viscosity \(\nu\), the standard incompressible equations are
+\[
+\partial_t\vv+(\vv\cdot\nabla)\vv=-\frac1\rho\nabla p+\nu\nabla^2\vv+\bm g,
+\qquad \nabla\cdot\vv=0.
+\]
+These are \emph{not} the equations solved in the later compressible-Euler practicals.
+
+If the transport speed is prescribed and spatially constant, the continuity equation becomes linear advection:
+\begin{equation}\label{eq:advection}
+\boxed{u_t+a u_x=0,\qquad a\in\mathbb R.}
+\end{equation}
+For constant density but varying temperature, the energy equation can instead reduce to convection--diffusion,
+\[
+\rho c_v(T_t+\vv\cdot\nabla T)=\nabla\cdot(\kappa\nabla T).
+\]
+For \(\vv=\bm0\) and constant coefficients this is the heat equation \(T_t=\alpha\nabla^2T\), where \(\alpha=\kappa/(\rho c_v)\). When the velocity is itself the unknown and pressure gradients are neglected, inviscid Burgers' equation appears:
+\begin{equation}\label{eq:burgers}
+\boxed{u_t+u u_x=0\quad\Longleftrightarrow\quad u_t+\partial_x\!\left(\tfrac12u^2\right)=0.}
+\end{equation}
+The \(\half\) in Burgers' flux is necessary because \(\partial_x(\half u^2)=uu_x\).
+
+\subsection{Conservative versus nonconservative form}
+For a smooth solution, \(u_t+[f(u)]_x=0\) is equivalent to \(u_t+f'(u)u_x=0\). At a shock, however, \(u_x\) is not an ordinary function, so the second expression does not by itself prescribe a unique physically correct jump. Conservation form supplies the correct integral balance and thus shock speed.
+
+\section{Hyperbolic equations, weak solutions and shock jumps}
+\subsection{Hyperbolicity}
+For a system \(\U_t+\F(\U)_x=0\), use the chain rule in smooth regions:
+\begin{equation}\label{eq:jacobian}
+\U_t+\bm A(\U)\U_x=\bm0,\qquad \bm A(\U)=\frac{\partial\F}{\partial\U}.
+\end{equation}
+A system is hyperbolic (in the sense used here) if \(\bm A\) has real eigenvalues and a complete set of independent eigenvectors. Real eigenvalues are wave speeds; eigenvectors describe the associated disturbances. For a scalar law, the characteristic speed is \(f'(u)\).
+
+\subsection{Integral conservation and weak solutions}
+For a one-dimensional conservation law,
+\begin{equation}\label{eq:integral}
+\frac{\dd}{\dd t}\int_a^b\U(x,t)\,\dd x
+=\F(\U(a,t))-\F(\U(b,t)).
+\end{equation}
+The formula is meaningful even if the solution has a jump. It motivates finite volume methods directly and explains why strong-form finite differences need care near shocks.
+
+\subsection{Derivation of Rankine--Hugoniot}
+Suppose a discontinuity separates constant states \(\U_L\) and \(\U_R\), moving at speed \(S=\dd x_s/\dd t\). Integrating the conservation law over a thin space--time control volume that straddles the moving shock yields
+\begin{equation}\label{eq:rh}
+\boxed{S(\U_R-\U_L)=\F(\U_R)-\F(\U_L).}
+\end{equation}
+For a scalar flux, assuming \(u_R\ne u_L\),
+\begin{equation}\label{eq:rhscalar}
+\boxed{S=\frac{f(u_R)-f(u_L)}{u_R-u_L}.}
+\end{equation}
+This is \emph{not} generally \(f'(u_L)\) or \(f'(u_R)\): those are the characteristic speeds on either side, while \(S\) is the speed of the discontinuity itself.
+
+\begin{worked}
+For Burgers' flux \(f(u)=u^2/2\) and left/right states \(u_L=2\), \(u_R=1\),
+\[
+S=\frac{\half(1)^2-\half(2)^2}{1-2}=\frac{-3/2}{-1}=\frac32.
+\]
+A shock initially located at \(x_0=0.5\) sits at \(x_s(t)=0.5+1.5t\), so at \(t=0.2\) it lies at \(x=0.8\).
+\end{worked}
+
+\subsection{Why entropy conditions are required}
+Conservation alone allows some mathematically valid discontinuities that violate the direction of information flow. For convex scalar flux \(f''(u)>0\), physical shocks obey the Lax condition
+\[
+f'(u_L)>S>f'(u_R).
+\]
+A jump with \(u_L<u_R\) is instead resolved by an expanding \emph{rarefaction fan}. The entropy condition selects the admissible weak solution.
+
+\section{Spatial grids, finite differences and finite volumes}
+\subsection{Eulerian and Lagrangian viewpoints}
+An Eulerian grid fixes spatial locations and observes fluid flowing through cells. A Lagrangian mesh moves with the material. This course uses primarily \emph{Eulerian Cartesian grids}, whose simple geometry makes numerical fluxes and conservation transparent. The downside is that moving waves and discontinuities must be captured by the scheme.
+
+\subsection{Mesh geometry}
+For \([x_L,x_R]\), divide the domain into \(N\) uniform cells:
+\[
+\Dx=\frac{x_R-x_L}{N},\qquad
+x_{i+1/2}=x_L+i\Dx,\qquad
+x_i=x_L+\left(i-\frac12\right)\Dx,
+\quad i=1,\ldots,N.
+\]
+The index \(i+1/2\) is the interface between cells \(i\) and \(i+1\).
+\begin{center}
+\begin{tikzpicture}[scale=0.98,>=Stealth]
+\draw[->] (-0.5,0)--(10.2,0) node[right] {$x$};
+\foreach \x in {0,2,4,6,8,10} {\draw[very thick] (\x,-0.3)--(\x,0.4);}
+\foreach \x/\txt in {1/{$i-1$},3/{$i$},5/{$i+1$},7/{$i+2$}} {\draw (\x,0.05)--(\x,-0.13);\node at (\x,0.83) {\txt};}
+\node at (2, -0.72) {$x_{i-1/2}$};\node at (4,-0.72) {$x_{i+1/2}$};
+\draw[<->,blue!70!black] (2,-1.28)--(4,-1.28) node[midway,below] {$\Dx$};
+\end{tikzpicture}
+\end{center}
+
+\subsection{Finite difference formulas from Taylor series}
+For a smooth \(u\), Taylor expansion gives
+\begin{align*}
+u(x+\Dx)&=u+\Dx u_x+\frac{\Dx^2}{2}u_{xx}+\frac{\Dx^3}{6}u_{xxx}+\cdots,\\
+u(x-\Dx)&=u-\Dx u_x+\frac{\Dx^2}{2}u_{xx}-\frac{\Dx^3}{6}u_{xxx}+\cdots.
+\end{align*}
+Rearranging,
+\begin{align}
+D_+u_i&=\frac{u_{i+1}-u_i}{\Dx}=u_x+\frac{\Dx}{2}u_{xx}+\order(\Dx^2),\\
+D_-u_i&=\frac{u_i-u_{i-1}}{\Dx}=u_x-\frac{\Dx}{2}u_{xx}+\order(\Dx^2),\\
+D_0u_i&=\frac{u_{i+1}-u_{i-1}}{2\Dx}=u_x+\frac{\Dx^2}{6}u_{xxx}+\order(\Dx^4).
+\end{align}
+Forward/backward differences are first-order accurate in space; the centered formula is second-order.
+
+\subsection{What changes in finite volume methods?}
+Rather than storing point values, define a cell average
+\[
+\avg{\U}_i(t)=\frac1\Dx\int_{x_{i-1/2}}^{x_{i+1/2}}\U(x,t)\,\dd x.
+\]
+Integrate \eqref{eq:generic} over cell \(i\) and over \([t^n,t^{n+1}]\):
+\[
+\avg{\U}_i^{n+1}=\avg{\U}_i^n
+-\frac1\Dx\int_{t^n}^{t^{n+1}}\Bigl[\F(\U(x_{i+1/2},t))-\F(\U(x_{i-1/2},t))\Bigr]\,\dd t.
+\]
+Approximating the time-integrated interface fluxes gives the universal update:
+\begin{keybox}\label{box:fv}
+\begin{equation}\label{eq:fv}
+\boxed{\avg{\U}_i^{n+1}=\avg{\U}_i^n-\frac{\Dt}{\Dx}\left(\widehat{\F}_{i+1/2}^n-\widehat{\F}_{i-1/2}^n\right).}
+\end{equation}
+Every finite-volume method in these notes differs principally in how it computes \(\widehat{\F}_{i+1/2}\).
+\end{keybox}
+The scheme is \emph{conservative} because the same interface flux enters neighbouring cells with opposite signs. Summing over cells telescopes:
+\[
+\Dx\sum_{i=1}^N\avg{\U}_i^{n+1}
+=\Dx\sum_{i=1}^N\avg{\U}_i^n-\Dt\left(\widehat{\F}_{N+1/2}-\widehat{\F}_{1/2}\right).
+\]
+With periodic boundaries, the last two fluxes coincide and total conserved quantity is unchanged up to rounding error. On an open domain, only boundary fluxes change total mass/momentum/energy.
+
+\begin{warningbox}
+\(\F(\avg{\U}_i)\) is the \emph{physical} flux evaluated at a cell average. \(\widehat{\F}_{i+1/2}\) is an \emph{interface numerical flux} computed from neighbouring data (or reconstructed states). They should not be identified without justification.
+\end{warningbox}
+
+\section{Numerical stability, Fourier analysis and the CFL condition}
+\subsection{Why a discrete approximation can fail}
+Consistency means the discrete operator approaches the PDE as \(\Dt,\Dx\to0\). It does \emph{not} imply that numerical errors remain bounded over time. A stable method must prevent small perturbations (such as rounding and truncation errors) from growing uncontrollably. For a well-posed linear initial-value problem, the Lax equivalence theorem states that \emph{consistency plus stability} implies convergence, under its standard assumptions. Nonlinear conservation laws need additional entropy, positivity and compactness considerations.
+
+\subsection{Physical and numerical domains of dependence}
+For \(u_t+a u_x=0\), information at \((x,t)\) comes from \(x-at\) initially, so the characteristic line obeys \(x(t)=x_0+at\). If \(a>0\), physically relevant information comes from the \emph{left}; if \(a<0\), it comes from the \emph{right}. A numerical stencil must cover the physical domain of dependence as the grid is refined. This gives the basic Courant--Friedrichs--Lewy (CFL) restriction:
+\begin{equation}\label{eq:cfl}
+C=\frac{a\Dt}{\Dx},\qquad \boxed{\abs C\le1}
+\end{equation}
+for the standard one-cell explicit advection schemes that are stable under this condition.
+
+\begin{intuition}
+A wave moving at speed \(a\) travels distance \(\abs a\Dt\) in one time step. When this exceeds the spatial reach of the stencil \(\Dx\), the code cannot correctly communicate the required information between neighbouring cells.
+\end{intuition}
+
+\subsection{Forward Euler in time with three spatial differences}
+Applying \((u_i^{n+1}-u_i^n)/\Dt\approx u_t\) to advection gives
+\begin{align}
+\text{FTFS:}\quad u_i^{n+1}&=u_i^n-C(u_{i+1}^n-u_i^n),\label{eq:ftfs}\\
+\text{FTBS:}\quad u_i^{n+1}&=u_i^n-C(u_i^n-u_{i-1}^n),\label{eq:ftbs}\\
+\text{FTCS:}\quad u_i^{n+1}&=u_i^n-\frac C2(u_{i+1}^n-u_{i-1}^n).\label{eq:ftcs}
+\end{align}
+For \(a>0\), FTBS is upwind and can be stable, whereas FTFS is downwind and unstable. For \(a<0\), their roles reverse. FTCS combined with forward Euler is unstable for nonzero advection speed regardless of how small \(\Dt\) is.
+
+\subsection{Von Neumann analysis: derive the amplification factor}
+For a constant-coefficient linear scheme on a periodic grid, test a Fourier error mode
+\begin{equation}\label{eq:fourier}
+e_i^n=G^n e^{\mathrm i\theta i},\qquad \theta=k\Dx,\quad \mathrm i^2=-1.
+\end{equation}
+The factor \(G=G(\theta,C)\) multiplies the mode after each step. The von Neumann condition is \(\abs{G}\le1\) for all resolvable wave numbers \(\theta\in[-\pi,\pi]\). Here is the full calculation for FTCS:
+\begin{align*}
+G e^{\mathrm i\theta i}
+&=e^{\mathrm i\theta i}-\frac C2\bigl(e^{\mathrm i\theta(i+1)}-e^{\mathrm i\theta(i-1)}\bigr),\\
+G&=1-\frac C2(e^{\mathrm i\theta}-e^{-\mathrm i\theta})=1-\mathrm iC\sin\theta,\\
+\abs G^2&=1+C^2\sin^2\theta>1
+\quad\text{if }C\ne0\text{ and }\sin\theta\ne0.
+\end{align*}
+Thus FTCS is unstable. For FTBS,
+\begin{align*}
+G&=1-C+Ce^{-\mathrm i\theta},\\
+\abs G^2&=(1-C+C\cos\theta)^2+C^2\sin^2\theta\\
+&=1-2C(1-C)(1-\cos\theta).
+\end{align*}
+For \(0\le C\le1\), the last term is nonnegative, hence \(\abs G\le1\). This is the exact upwind stability range for \(a>0\). FTFS instead gives \(G=1+C-Ce^{\mathrm i\theta}\), with growing modes when \(C>0\).
+
+\begin{keybox}
+\begin{center}\begin{tabular}{@{}lll@{}}\toprule
+Scheme & Stability for \(a>0\) & Main qualitative behaviour\\\midrule
+FTFS & Unstable for \(C>0\) & Amplifies errors\\
+FTBS & \(0\le C\le1\) & Diffusive, stable upwinding\\
+FTCS & Unstable for \(C\ne0\) & Oscillatory error growth\\
+\bottomrule\end{tabular}\end{center}
+If \(a<0\), use a right-sided (forward) upwind stencil with \(-1\le C\le0\).
+\end{keybox}
+
+\subsection{Lax--Friedrichs, Lax--Wendroff and Warming--Beam}
+For scalar advection with constant \(a\), the classical \emph{Lax--Friedrichs} (LF) difference scheme replaces the central old-time state by a neighbour average:
+\begin{equation}\label{eq:lfdifference}
+u_i^{n+1}=\frac12(u_{i+1}^n+u_{i-1}^n)-\frac C2(u_{i+1}^n-u_{i-1}^n).
+\end{equation}
+Its amplification factor is \(G=\cos\theta-\mathrm i C\sin\theta\), hence
+\[
+\abs G^2=\cos^2\theta+C^2\sin^2\theta\le1 \quad\text{for }\abs C\le1.
+\]
+A Taylor expansion in \emph{time}, using \(u_{tt}=a^2u_{xx}\), motivates the second-order \emph{Lax--Wendroff} (LW) update:
+\begin{equation}\label{eq:lw}
+u_i^{n+1}=u_i^n-\frac C2(u_{i+1}^n-u_{i-1}^n)+\frac{C^2}{2}(u_{i+1}^n-2u_i^n+u_{i-1}^n).
+\end{equation}
+It is linearly stable for \(\abs C\le1\), but develops overshoots and undershoots near discontinuities because it has weak numerical diffusion and dispersive leading errors.
+
+For \(a>0\), a one-sided, second-order alternative is the \emph{Warming--Beam} scheme:
+\begin{equation}\label{eq:wb}
+\begin{split}
+u_i^{n+1}=u_i^n
+&-\frac C2(3u_i^n-4u_{i-1}^n+u_{i-2}^n)\\
+&+\frac{C^2}{2}(u_i^n-2u_{i-1}^n+u_{i-2}^n).
+\end{split}
+\end{equation}
+This requires two upstream neighbours, so a boundary implementation needs at least two ghost cells on the upstream side. Reverse the stencil appropriately for \(a<0\). As with LW, linear second-order accuracy alone does not prevent oscillation near a jump.
+
+\subsection{Modified equation: numerical diffusion versus dispersion}
+A useful question is: \emph{Which nearby PDE does a difference scheme solve more accurately?} For FTBS with \(a>0\), expand both sides around \((x_i,t_n)\):
+\[
+\frac{u(t+\Dt)-u(t)}{\Dt}+a\frac{u(x)-u(x-\Dx)}{\Dx}=0.
+\]
+Using \(u_{tt}=a^2u_{xx}\) from the original PDE, the leading modified equation is
+\begin{equation}\label{eq:modified-upwind}
+\boxed{u_t+a u_x=\underbrace{\frac{a\Dx}{2}(1-C)}_{\nu_{\mathrm{num}}}u_{xx}+\text{higher-order terms}.}
+\end{equation}
+For \(0<C<1\), the artificial viscosity \(\nu_{\mathrm{num}}>0\) damps high frequencies and smears a sharp front. At \(C=1\), this leading diffusion vanishes and upwind advection translates cell values exactly by one cell per time step (for constant \(a\) and compatible grid).
+
+For LF, the leading artificial diffusion is
+\begin{equation}\label{eq:lfdiff}
+\nu_{\mathrm{LF}}=\frac{\Dx^2}{2\Dt}(1-C^2).
+\end{equation}
+For LW, the leading correction is dispersive rather than diffusive:
+\begin{equation}\label{eq:lwmod}
+u_t+a u_x=-\frac{a\Dx^2}{6}(1-C^2)u_{xxx}+\cdots.
+\end{equation}
+\begin{warningbox}
+The leading third-derivative correction of Lax--Wendroff is dispersive: it changes phase speeds and can create ringing near jumps, unlike the smoothing effect of positive numerical diffusion in upwind methods.
+\end{warningbox}
+
+\subsection{Practical choice of time step}
+For advection, choose \(\Dt=C_{\CFL}\Dx/\abs a\) with \(C_{\CFL}\le1\); in the practicals a typical value is \(0.8\). For nonlinear scalar equations, the maximum speed varies:
+\begin{equation}\label{eq:dt-scalar}
+\boxed{\Dt=C_{\CFL}\frac{\Dx}{\max_i\abs{f'(u_i)}}.}
+\end{equation}
+Set the last step to \(\min(\Dt,t_{\mathrm{final}}-t_n)\) so that the simulation ends at the requested time exactly. If the maximum speed is zero, the hyperbolic equation does not require a finite wave-propagation time-step restriction (one still needs sensible handling in code).
+
+\section{Finite-volume numerical fluxes}
+\subsection{Two essential properties of an interface flux}
+A two-point numerical flux is a function \(\widehat{\F}(\U_L,\U_R)\). It should be
+\begin{enumerate}[label=(\roman*)]
+\item \emph{consistent}: \(\widehat{\F}(\U,\U)=\F(\U)\);
+\item \emph{single-valued at each interface}: the adjacent cells use the same number/vector, guaranteeing conservation.
+\end{enumerate}
+Stability and nonoscillatory behaviour are additional requirements, not automatic consequences of these two properties.
+
+\subsection{Upwind flux for linear advection}
+For \(\F(u)=au\), information flows from the left for \(a>0\) and from the right for \(a<0\):
+\begin{equation}\label{eq:upwindflux}
+\widehat f_{i+1/2}^{\mathrm{up}}=\begin{cases}
+a u_i,&a\ge0,\\a u_{i+1},&a<0.
+\end{cases}
+\end{equation}
+A single expression is
+\[
+\widehat f^{\mathrm{up}}(u_L,u_R)=a^+u_L+a^-u_R,
+\quad a^+=\max(a,0),\quad a^-=\min(a,0).
+\]
+When inserted into the finite-volume update, this reproduces the correct directional first-order difference scheme.
+
+\subsection{Lax--Friedrichs flux}
+For an arbitrary scalar or vector flux,
+\begin{equation}\label{eq:lf-flux}
+\boxed{\widehat{\F}_{\mathrm{LF}}(\U_L,\U_R)
+=\frac12\bigl[\F(\U_L)+\F(\U_R)\bigr]
+-\frac{\Dx}{2\Dt}(\U_R-\U_L).}
+\end{equation}
+The first term averages physical fluxes; the second penalises jumps and introduces numerical viscosity. It is crucial that the factor \(\Dx/\Dt\) has units of speed. Inserting this flux into \eqref{eq:fv} recovers the original three-point LF scheme for linear advection.
+
+Some texts use the \emph{local Lax--Friedrichs/Rusanov} variant
+\[
+\widehat{\F}_{\mathrm{Rus}}
+=\frac12(\F_L+\F_R)-\frac{\alpha_{LR}}2(\U_R-\U_L),
+\quad \alpha_{LR}\ge\max\abs{\lambda_k(\U_L)},\abs{\lambda_k(\U_R)},
+\]
+where \(\lambda_k\) are characteristic speeds. Do not confuse this local-speed \(\alpha_{LR}\) with the global coefficient \(\Dx/\Dt\) used in the lecture's LF flux.
+
+\subsection{Richtmyer two-step flux}
+Define a predicted state at the interface after half a step:
+\begin{equation}\label{eq:richt-state}
+\U_{i+1/2}^{n+1/2}=\frac12(\U_i^n+\U_{i+1}^n)
+-\frac{\Dt}{2\Dx}\bigl[\F(\U_{i+1}^n)-\F(\U_i^n)\bigr].
+\end{equation}
+The Richtmyer (two-step Lax--Wendroff) flux is
+\begin{equation}\label{eq:richt-flux}
+\boxed{\widehat{\F}_{\mathrm{RI},i+1/2}^n=\F(\U_{i+1/2}^{n+1/2}).}
+\end{equation}
+The \emph{half-time} subscript is important: the predicted quantity need not be permanently stored and is evaluated locally for each interface.
+
+\subsection{FORCE: first-order centred flux}
+The \emph{First ORder CEntered} (FORCE) flux combines the dissipative LF flux with the more accurate Richtmyer flux:
+\begin{equation}\label{eq:force}
+\boxed{\widehat{\F}_{\mathrm{FORCE}}
+=\frac12\bigl(\widehat{\F}_{\mathrm{LF}}+\widehat{\F}_{\mathrm{RI}}\bigr).}
+\end{equation}
+Implementation steps at each interface are \(\U_L,\U_R\mapsto \F_L,\F_R\mapsto\U_{\mathrm{RI}}^{n+1/2}\mapsto \widehat\F_{\mathrm{LF}},\widehat\F_{\mathrm{RI}}\mapsto\widehat\F_{\mathrm{FORCE}}\). The same vector formula works for advection, Burgers and Euler without changing the finite-volume update.
+
+\begin{worked}
+For linear advection \(f(u)=au\) with states \(u_L,u_R\) and \(C=a\Dt/\Dx\),
+\begin{align*}
+\widehat f_{\mathrm{LF}}&=\frac a2(u_L+u_R)-\frac{\Dx}{2\Dt}(u_R-u_L),\\
+\widehat f_{\mathrm{RI}}&=a\left[\frac12(u_L+u_R)-\frac C2(u_R-u_L)\right],\\
+\widehat f_{\mathrm{FORCE}}&=\frac a2(u_L+u_R)-\frac14\left(\frac{\Dx}{\Dt}+\frac{a^2\Dt}{\Dx}\right)(u_R-u_L).
+\end{align*}
+The first term is central transport, and the second is the net stabilising dissipation.
+\end{worked}
+
+\subsection{Why a conservative scheme locates shocks correctly}
+Take a discrete shock connecting \(u_L\) and \(u_R\). A conservative update ensures the sum of cell averages changes only through flux across the ends of a region. As the scheme converges to a discontinuity, the integral balance approaches Rankine--Hugoniot, fixing the correct speed. A nonconservative discretisation of \(u_t+f'(u)u_x=0\) need not recover this balance and can propagate a shock at the wrong speed even if it appears visually sharp.
+
+\section{Method of characteristics and exact scalar Riemann problems}
+\subsection{Advection characteristics}
+Let \(u_t+a u_x=0\) with initial data \(u(x,0)=u_0(x)\). Along a curve \(x(t)\),
+\[
+\frac{\dd}{\dd t}u(x(t),t)=u_t+\frac{\dd x}{\dd t}u_x.
+\]
+Choose \(\dd x/\dd t=a\), giving \(\dd u/\dd t=0\). Since \(x(t)=x_0+at\),
+\begin{equation}\label{eq:advectionexact}
+\boxed{u(x,t)=u_0(x-at).}
+\end{equation}
+For periodic data of period one, \(u(x,t)=u_0((x-at)\bmod1)\). A sine wave is translated without changing shape, and a square pulse should retain its sharp edges in the exact solution.
+
+\begin{center}\begin{tikzpicture}[scale=0.86,>=Stealth]
+\draw[->] (0,0)--(8,0) node[right] {$x$};\draw[->] (0,0)--(0,4.4) node[above] {$t$};
+\foreach \s in {-1,0,1,2,3,4,5} {\draw[blue!65!black] ({max(0,\s)},0)--({\s+2.4},4);}
+\node[blue!70!black] at (5.7,3.5) {slope $\dd x/\dd t=a$};
+\end{tikzpicture}\end{center}
+
+\subsection{Quasilinear characteristics and the origin of shocks}
+For \(u_t+a(u)u_x=0\), choose \(\dd x/\dd t=a(u)\). Along a characteristic \(\dd u/\dd t=0\), so \(u\) and hence \(a(u)\) stay constant along that straight line. For Burgers, \(a(u)=u\), and a ray starting at \(\xi\) follows
+\begin{equation}\label{eq:burgchar}
+x=\xi+u_0(\xi)t,\qquad u(x,t)=u_0(\xi).
+\end{equation}
+Different rays travel at different speeds. If rays intersect, a smooth single-valued solution ceases to exist. Differentiating the mapping \(\xi\mapsto x\),
+\[
+\frac{\partial x}{\partial\xi}=1+t u_0'(\xi).
+\]
+The first gradient catastrophe occurs at
+\begin{equation}\label{eq:shocktime}
+t_{\mathrm{shock}}=-\frac1{\min_\xi u_0'(\xi)}
+\quad\text{if }\min_\xi u_0'(\xi)<0.
+\end{equation}
+After this time one must continue with a weak entropy solution containing a shock.
+
+\subsection{Burgers Riemann problem}
+Take
+\[
+u(x,0)=\begin{cases}u_L,&x<x_0,\\u_R,&x>x_0.\end{cases}
+\qquad f(u)=\frac{u^2}{2}.
+\]
+\paragraph{Case 1: compressive shock, \(u_L>u_R\).}
+The entropy solution contains a discontinuity at
+\begin{equation}\label{eq:burgshock}
+x_s(t)=x_0+St,\qquad S=\frac{u_L+u_R}{2},
+\end{equation}
+with \(u=u_L\) to the left and \(u=u_R\) to the right. Since \(u_L>S>u_R\), characteristics converge into the shock.
+\paragraph{Case 2: rarefaction, \(u_L<u_R\).}
+Characteristics fan out and form the self-similar solution
+\begin{equation}\label{eq:burgrare}
+u(x,t)=\begin{cases}
+u_L,&\xi<u_L,\\
+\xi,&u_L\le\xi\le u_R,\\
+u_R,&\xi>u_R,
+\end{cases}\qquad \xi=\frac{x-x_0}{t}.
+\end{equation}
+Inside the fan, the characteristic speed equals the similarity coordinate: \(u=\xi\). An arbitrary shock joining \(u_L<u_R\) would violate the entropy criterion and is called an inadmissible \emph{rarefaction shock}.
+
+\begin{worked}
+For \(u_L=1\), \(u_R=2\), \(x_0=0.5\), and \(t=0.2\), the fan occupies
+\[
+0.5+1(0.2)\le x\le0.5+2(0.2),\quad\text{i.e.}\quad 0.7\le x\le0.9.
+\]
+There \(u(x,0.2)=(x-0.5)/0.2=5(x-0.5)\); outside, the solution remains 1 or 2.
+\end{worked}
+
+\subsection{Godunov's principle}
+At each interface, use \emph{piecewise-constant left/right cell values} to define a local Riemann problem. Solve it exactly (or approximately) and evaluate the solution on the interface ray \(\xi=(x-x_{i+1/2})/(t-t_n)=0\). Define
+\begin{equation}\label{eq:godunovflux}
+\boxed{\widehat\F_{\mathrm G}(\U_L,\U_R)=\F\bigl(\U_{\mathrm{RP}}(\xi=0;\U_L,\U_R)\bigr).}
+\end{equation}
+A CFL constraint keeps waves from neighbouring interfaces from interacting within the first-order update. The scheme captures physically correct wave information but is first-order accurate with piecewise-constant data.
+
+For linear advection, Godunov reduces to upwinding. For Burgers it reduces to the following interface state:
+\begin{equation}\label{eq:godunovburgers}
+u_{\mathrm G}(0)=\begin{cases}
+u_L,&u_L>u_R\text{ and }(u_L+u_R)/2>0,\\
+u_R,&u_L>u_R\text{ and }(u_L+u_R)/2<0,\\
+u_L,&u_L\le u_R\text{ and }u_L\ge0,\\
+u_R,&u_L\le u_R\text{ and }u_R\le0,\\
+0,&u_L\le0\le u_R.
+\end{cases}
+\end{equation}
+For a shock with zero speed, either side produces a legitimate equal flux because Rankine--Hugoniot gives \(f(u_L)=f(u_R)\). Finally set \(\widehat f_{\mathrm G}=\half[u_{\mathrm G}(0)]^2\).
+
+\begin{intuition}
+The exact solution of a full initial-value problem is usually expensive or unavailable. But a discontinuity between two \emph{constant} states has a much simpler self-similar solution. Godunov's method solves thousands of these small local problems to advance a complex global solution.
+\end{intuition}
+
+\subsection{Ghost cells and boundary conditions}
+For a periodic domain, copy physical values across the boundaries (e.g. \(u_0=u_N\), \(u_{N+1}=u_1\)). For transmissive/outflow boundaries use zero-gradient extrapolation (\(u_0=u_1\), \(u_{N+1}=u_N\)); with two ghost layers, copy the first/last interior states into both ghost cells. Transmissive boundaries avoid an artificial shock wrapping around the domain, but are not exact nonreflecting boundary conditions for all nonlinear wave configurations.
+
+\section{The one-dimensional compressible Euler equations}
+\subsection{Conservation of mass}
+Consider a fixed interval \([a,b]\). The rate at which mass within it changes equals inflow minus outflow:
+\[
+\frac{\dd}{\dd t}\int_a^b\rho\,\dd x=[\rho v]_{x=a}-[\rho v]_{x=b}.
+\]
+Since the interval is arbitrary,
+\begin{equation}\label{eq:euler-mass}
+\boxed{\rho_t+(\rho v)_x=0.}
+\end{equation}
+The \emph{mass flux} is \(\rho v\), not just velocity \(v\).
+
+\subsection{Conservation of momentum}
+Momentum per unit volume is \(m=\rho v\). Fluid advection carries momentum at flux \(\rho v^2\); pressure forces add \(p\), hence
+\begin{equation}\label{eq:euler-mom}
+\boxed{(\rho v)_t+(\rho v^2+p)_x=0.}
+\end{equation}
+The pressure term has a \emph{plus} sign inside the flux because the \emph{net} pressure force is \(p(a)-p(b)=-\int_a^bp_x\,\dd x\). Moving this force to the left of the momentum equation yields \(+p_x\).
+
+\subsection{Conservation of total energy}
+Total energy density is \(E=\rho\eps+\frac12\rho v^2\). The internal-energy part is \(\rho\eps\); the kinetic part \(\half\rho v^2\). Advection transports \(Ev\), and pressure performs work with flux \(pv\). Thus
+\begin{equation}\label{eq:euler-energy}
+\boxed{E_t+[(E+p)v]_x=0.}
+\end{equation}
+The physical energy flux is \((E+p)v\), not simply \(Ev\) or \(pv\).
+
+\subsection{Conservative vector form and equation of state}
+Define
+\begin{equation}\label{eq:conserved}
+\U=\begin{pmatrix}\rho\\m\\E\end{pmatrix}
+=\begin{pmatrix}\rho\\\rho v\\\rho\eps+\frac12\rho v^2\end{pmatrix},
+\qquad
+\F(\U)=\begin{pmatrix}m\\m^2/\rho+p\\(E+p)m/\rho\end{pmatrix}.
+\end{equation}
+Then \(\U_t+\F(\U)_x=\bm0\). Three equations involve four primitive physical variables \((\rho,v,p,\eps)\), so a closure law is required. For a calorically perfect ideal gas,
+\begin{equation}\label{eq:eos}
+p=(\gamma-1)\rho\eps,
+\qquad
+\boxed{p=(\gamma-1)\left(E-\frac{m^2}{2\rho}\right).}
+\end{equation}
+The second expression is especially important in code: \(\rho\), \(m\) and \(E\) are stored as conserved variables, and the pressure is reconstructed from them whenever computing fluxes or sound speed.
+
+\begin{keybox}
+\textbf{Primitive to conserved:}
+\[
+(\rho,v,p)\longmapsto\begin{pmatrix}\rho\\\rho v\\\dfrac p{\gamma-1}+\dfrac12\rho v^2\end{pmatrix}.
+\]
+\textbf{Conserved to primitive:}
+\[
+(\rho,m,E)\longmapsto\left(\rho,\frac m\rho,(\gamma-1)\left[E-\frac{m^2}{2\rho}\right]\right).
+\]
+Always check \(\rho>0\) and \(p>0\) (or an appropriate physical floor if the model needs one).
+\end{keybox}
+
+\subsection{Deriving the primitive-variable equations}
+Define \(\V=(\rho,v,p)^T\). Expand mass conservation:
+\begin{equation}\label{eq:primitive-mass}
+\rho_t+v\rho_x+\rho v_x=0.
+\end{equation}
+For momentum, expand using the product rule:
+\begin{align*}
+(\rho v)_t+(\rho v^2)_x+p_x&=0,\\
+\rho(v_t+vv_x)+v\underbrace{[\rho_t+(\rho v)_x]}_{=0}+p_x&=0.
+\end{align*}
+Therefore
+\begin{equation}\label{eq:primitive-mom}
+\boxed{v_t+v v_x+\frac1\rho p_x=0.}
+\end{equation}
+For a smooth inviscid flow, the internal-energy balance is
+\begin{equation}\label{eq:internal}
+\rho\frac{D\eps}{Dt}=-p v_x.
+\end{equation}
+To derive it, multiply the momentum equation in material form by \(v\), subtract the resulting kinetic-energy balance from total-energy conservation, and simplify using continuity. Using \(p=(\gamma-1)\rho\eps\), differentiate along a particle:
+\begin{align*}
+\frac{Dp}{Dt}&=(\gamma-1)\left(\eps\frac{D\rho}{Dt}+\rho\frac{D\eps}{Dt}\right)\\
+&=(\gamma-1)(-\rho\eps v_x-pv_x)=-\gamma p v_x.
+\end{align*}
+Consequently
+\begin{equation}\label{eq:primitive-p}
+\boxed{p_t+v p_x+\gamma p v_x=0.}
+\end{equation}
+The three equations assemble as
+\begin{equation}\label{eq:primitive-system}
+\boxed{\V_t+\bm B(\V)\V_x=\bm0,\qquad
+\bm B=\begin{pmatrix}
+v&\rho&0\\0&v&1/\rho\\0&\gamma p&v
+\end{pmatrix}.}
+\end{equation}
+\emph{Important}: this formulation is convenient for characteristic analysis but is not globally equivalent to a conservative discretisation in the presence of shocks. Numerically evolve \(\U\), not \(\V\), if the aim is correct conservative shock capture.
+
+\subsection{Sound speed and the thermodynamic role of entropy}
+The thermodynamic sound speed is
+\begin{equation}\label{eq:soundthermo}
+\boxed{c^2=\left(\frac{\partial p}{\partial\rho}\right)_s.}
+\end{equation}
+The subscript \(s\) means \emph{entropy held constant}. It is not an extra factor multiplied by the derivative. The first law per unit mass is
+\[
+\dd\eps=T\,\dd s-p\,\dd\left(\frac1\rho\right)
+=T\,\dd s+\frac p{\rho^2}\,\dd\rho.
+\]
+For an isentropic process \(\dd s=0\), so \(\dd\eps=(p/\rho^2)\,\dd\rho\). Differentiating \(p=(\gamma-1)\rho\eps\),
+\[
+\dd p=(\gamma-1)(\eps\,\dd\rho+\rho\,\dd\eps)
+=(\gamma-1)\left(\frac p{(\gamma-1)\rho}+\frac p\rho\right)\dd\rho
+=\frac{\gamma p}{\rho}\dd\rho.
+\]
+Therefore
+\begin{equation}\label{eq:sound}
+\boxed{c=\sqrt{\frac{\gamma p}{\rho}}.}
+\end{equation}
+Integrating \(\dd p/p=\gamma\dd\rho/\rho\) along an isentrope gives \(p/\rho^\gamma=\mathrm{constant}\). For an ideal gas, a specific entropy variable can be expressed as \(s=c_v\ln(p/\rho^\gamma)+\mathrm{constant}\). Entropy is constant through smooth rarefactions and generally increases across physical shocks.
+
+\subsection{Eigenvalues, eigenvectors and Euler wave speeds}
+Compute the characteristic polynomial from \eqref{eq:primitive-system}:
+\begin{align*}
+\det(\bm B-\lambda\I)
+&=(v-\lambda)\left[(v-\lambda)^2-\frac{\gamma p}{\rho}\right]\\
+&=(v-\lambda)\bigl[(v-\lambda)^2-c^2\bigr].
+\end{align*}
+Hence the \emph{three eigenvalues} are
+\begin{equation}\label{eq:eig}
+\boxed{\lambda_-=v-c,\qquad \lambda_0=v,\qquad \lambda_+=v+c.}
+\end{equation}
+Corresponding right eigenvectors of the \emph{primitive} Jacobian (up to scaling) are
+\begin{equation}\label{eq:primitive-eigenvectors}
+\bm r_-=\begin{pmatrix}1\\-c/\rho\\c^2\end{pmatrix},\qquad
+\bm r_0=\begin{pmatrix}1\\0\\0\end{pmatrix},\qquad
+\bm r_+=\begin{pmatrix}1\\c/\rho\\c^2\end{pmatrix}.
+\end{equation}
+The eigenvector \(\bm r_0\) changes density without changing pressure or velocity: it is the \emph{contact wave}. The two others are \emph{acoustic waves}, moving left and right relative to the fluid.
+
+\begin{keybox}
+For a stable explicit one-dimensional Euler finite-volume scheme, a standard time step is
+\begin{equation}\label{eq:euler-cfl}
+\boxed{\Dt=C_{\CFL}\frac{\Dx}{\displaystyle\max_i(\abs{v_i}+c_i)}.}
+\end{equation}
+The largest \emph{absolute} eigenvalue of the Euler Jacobian is \(\abs v+c\). Using only \(\abs v\) misses acoustic waves and can make a code unstable.
+\end{keybox}
+
+\subsection{The conservative Jacobian (optional algebra)}
+Set \(v=m/\rho\) and \(H=(E+p)/\rho\), the total specific enthalpy. Direct differentiation of \(\F(\U)\) yields
+\begin{equation}\label{eq:conservativeA}
+\bm A=\frac{\partial\F}{\partial\U}
+=\begin{pmatrix}
+0&1&0\\
+\frac{\gamma-3}{2}v^2&(3-\gamma)v&\gamma-1\\
+v\bigl(\frac{\gamma-1}{2}v^2-H\bigr)&H-(\gamma-1)v^2&\gamma v
+\end{pmatrix}.
+\end{equation}
+Its eigenvalues agree with \eqref{eq:eig}. Eigenvalues are independent of the variable representation (conservative versus primitive) in smooth regions because the Jacobians are related by a similarity transform.
+
+\subsection{What is a Riemann problem for the Euler equations?}
+Let the discontinuity initially be at \(x=x_0\), with constant primitive states
+\[
+\V(x,0)=\begin{cases}
+(\rho_L,v_L,p_L)^T,&x<x_0,\\
+(\rho_R,v_R,p_R)^T,&x>x_0.
+\end{cases}
+\]
+The self-similar solution depends on \(\xi=(x-x_0)/t\). Usually it consists of four constant regions \(L\), \(L_*\), \(R_*\), \(R\) separated by three waves:
+\begin{itemize}
+\item Left acoustic wave \(v-c\): a shock or rarefaction.
+\item Middle contact \(v\): pressure and velocity remain continuous, density may jump.
+\item Right acoustic wave \(v+c\): a shock or rarefaction.
+\end{itemize}
+The arrangement can include vanishing-strength waves and, for sufficiently strong expansion, vacuum.
+
+\begin{center}
+\begin{tikzpicture}[>=Stealth,scale=0.95]
+\draw[->] (-5,0)--(5,0) node[right] {$x-x_0$};\draw[->] (0,0)--(0,4.2) node[above] {$t$};
+\draw[thick,blue!70!black] (0,0)--(-3.65,4);\draw[thick,red!65!black] (0,0)--(0.3,4);\draw[thick,blue!70!black] (0,0)--(3.7,4);
+\node at (-4.13,3.5) {$L$};\node at (-1.7,3.1) {$L_*$};\node at (1.5,3.1) {$R_*$};\node at (4.1,3.5) {$R$};
+\node[blue!70!black,rotate=45] at (2.9,2.5) {acoustic};
+\node[red!65!black] at (0.65,2.2) {contact};
+\end{tikzpicture}
+\end{center}
+At the contact,
+\begin{equation}\label{eq:contact}
+\boxed{v_{*L}=v_{*R}=v_*,\qquad p_{*L}=p_{*R}=p_*,\qquad\rho_{*L}\ne\rho_{*R}\ \text{is allowed}.}
+\end{equation}
+A stationary contact has \(v_*=0\) and can remain discontinuous without any physical diffusion in the ideal Euler model.
+
+\section{High-resolution methods: monotonicity, TVD and limiters}
+\subsection{Why first- and second-order schemes both disappoint}
+First-order monotone methods such as upwind or LF are robust but broaden discontinuities because of numerical viscosity. Higher-order linear schemes resolve smooth waves better but can ring around shocks, producing unphysical new maxima and minima. A high-resolution method must \emph{adapt its accuracy locally}: high order in smooth regions and stronger damping near steep or nonsmooth regions.
+
+\subsection{Monotonicity, total variation and TVD}
+For a scalar sequence \(u_i\), define total variation
+\begin{equation}\label{eq:tv}
+\mathrm{TV}(u)=\sum_i\abs{u_{i+1}-u_i}.
+\end{equation}
+A method is \emph{total variation diminishing} (TVD) if
+\begin{equation}\label{eq:tvd}
+\boxed{\mathrm{TV}(u^{n+1})\le\mathrm{TV}(u^n).}
+\end{equation}
+TVD controls the growth of new oscillations in scalar problems. The statement becomes subtler for systems: limiting a component or a characteristic field does not guarantee a global total-variation theorem for every nonlinear Euler solution. In practice, limiters are important tools for suppressing Gibbs-like artefacts.
+
+\subsection{Flux limiting}
+Suppose a robust low-order interface flux \(\widehat f^{L}\) and a sharper high-order flux \(\widehat f^{H}\) are available. Define
+\begin{equation}\label{eq:fluxlim}
+\boxed{\widehat f_{i+1/2}=\widehat f_{i+1/2}^{L}
++\phi(r_{i+1/2})\bigl(\widehat f_{i+1/2}^{H}-\widehat f_{i+1/2}^{L}\bigr).}
+\end{equation}
+Thus \(\phi=0\) recovers the robust method, \(\phi=1\) the sharper method, and \(\phi=2\) extrapolates to \(2\widehat f^H-\widehat f^L\). The possible range and TVD constraints depend on the scheme and local wave direction.
+
+For the \emph{Flux-Limiter-Centred} (FLIC) construction in the lectures, the natural choice is \(\widehat f^L=\widehat f_{\mathrm{LF}}\), \(\widehat f^H=\widehat f_{\mathrm{RI}}\). Flux-limiter formulae can use a wave-oriented smoothness ratio computed from upwind and downwind differences; for negative speeds the stencil must be reversed.
+
+\subsection{Slope limiting and linear reconstruction}
+In a first-order FV scheme, every cell is piecewise constant. To obtain higher accuracy, reconstruct a slope \(\Delta_i\) (a difference with the same units as \(u\)) and write within cell \(i\):
+\begin{equation}\label{eq:reconstruct}
+u_i(x)=\avg u_i+\frac{x-x_i}{\Dx}\Delta_i,
+\qquad
+u_i^L=\avg u_i-\frac12\Delta_i,\quad u_i^R=\avg u_i+\frac12\Delta_i.
+\end{equation}
+The integral average of this linear function over its cell is exactly \(\avg u_i\), preserving the conserved quantity.
+
+A common scalar slope ratio is
+\begin{equation}\label{eq:r}
+r_i=\frac{\avg u_i-\avg u_{i-1}}{\avg u_{i+1}-\avg u_i},
+\qquad
+\Delta_i=\xi(r_i)(\avg u_{i+1}-\avg u_i).
+\end{equation}
+Here \(\xi\) is a slope-limiter function. Reversing the numerator/denominator changes the corresponding formulas: the definition of \(r\) and limiter function must remain consistent. If the denominator is tiny, do not perform an unsafe division: calculate a limiter using differences directly or apply a documented limiting convention.
+
+\subsection{Four standard limiter families}
+The course presents four common families, with related (not always algebraically identical) flux- and slope-limiter conventions. The following widely used \emph{scalar slope-limiter forms} share \(\xi(1)=1\) and vanish for \(r\le0\):
+\begin{align}
+\xi_{\mathrm{minbee}}(r)&=\max\{0,\min(1,r)\},\\
+\xi_{\mathrm{superbee}}(r)&=\max\{0,\min(2r,1),\min(r,2)\},\\
+\xi_{\mathrm{van\ Leer}}(r)&=\frac{r+\abs r}{1+\abs r},\\
+\xi_{\mathrm{van\ Albada}}(r)&=\begin{cases}\dfrac{r^2+r}{r^2+1},&r>0,\\0,&r\le0.\end{cases}
+\end{align}
+Minbee is relatively cautious; Superbee is compressive and may preserve sharp jumps but can accentuate errors; van Leer is smooth and balanced; van Albada is also smooth. These are useful conventions, but published FLIC formulas can be normalised differently from these slope forms. In all cases inspect the lecture's chosen ratio and flux definition before substituting coefficients.
+
+\begin{intuition}
+If consecutive one-sided differences have opposite signs, \(r<0\): the cell may be next to an extremum or discontinuity, and a nonzero slope can create new overshoots, so the limiter sets it to zero. For equal adjacent gradients, \(r=1\) and the full linear slope is retained. Extremely steep gradients activate limiting.
+\end{intuition}
+
+\subsection{Componentwise versus characteristic limiting for Euler}
+The Euler system has three conserved components and three wave families. Options include:
+\begin{enumerate}[label=(\roman*)]
+\item Compute a single scalar smoothness indicator (the lecture notes discuss total energy as one possibility) and apply its limiter to all components.
+\item Limit each primitive/conserved component separately; simple, but not invariant under a change of variables.
+\item Project neighbour differences into characteristic fields using the local eigenvectors, limit each characteristic amplitude, then transform back; more physically targeted but more expensive.
+\end{enumerate}
+In any approach, check positivity of density and pressure after reconstruction and time evolution. Some combinations of aggressive limiters, strong shocks and large CFL numbers can produce nonphysical states without further safeguards.
+
+\subsection{The half-time predictor and SLIC}
+Start from reconstructed states \(\U_i^L\) and \(\U_i^R\) in each cell. Evolve them locally over half a time step using the flux gradient across the cell:
+\begin{equation}\label{eq:hancock}
+\boxed{\avg{\U}_i^{L,n+1/2}=\U_i^{L,n}
+-\frac{\Dt}{2\Dx}\bigl[\F(\U_i^{R,n})-\F(\U_i^{L,n})\bigr],}
+\end{equation}
+\begin{equation}\label{eq:hancockR}
+\boxed{\avg{\U}_i^{R,n+1/2}=\U_i^{R,n}
+-\frac{\Dt}{2\Dx}\bigl[\F(\U_i^{R,n})-\F(\U_i^{L,n})\bigr].}
+\end{equation}
+Both sides receive the same half-step correction: their difference (the reconstructed slope) is unchanged by this local predictor. The states seen by interface \(i+1/2\) are then
+\[
+\U_{i+1/2}^L=\avg{\U}_i^{R,n+1/2},\qquad
+\U_{i+1/2}^R=\avg{\U}_{i+1}^{L,n+1/2}.
+\]
+The \emph{Slope-LImited-Centred} (SLIC) flux is
+\begin{equation}\label{eq:slic}
+\boxed{\widehat\F_{i+1/2}^{\mathrm{SLIC}}
+=\widehat\F_{\mathrm{FORCE}}(\U_{i+1/2}^L,\U_{i+1/2}^R).}
+\end{equation}
+Use it in the usual FV update. In a smooth region the reconstruction/predictor provides second-order accuracy in space and time (under appropriate assumptions). Near a discontinuity the limiter locally reduces the formal order to prevent oscillations.
+
+\subsection{How MUSCL--Hancock differs from SLIC}
+Both methods use \emph{the same basic slope-reconstruct \(\to\) half-step-predict architecture}. They differ at the final flux stage:
+\begin{equation}\label{eq:muscl}
+\widehat\F_{i+1/2}^{\mathrm{MUSCL\text{-}Hancock}}
+=\widehat\F_{\mathrm{Riemann}}(\U_{i+1/2}^L,\U_{i+1/2}^R),
+\end{equation}
+where the Riemann flux may be exact Godunov, HLL or HLLC. In SLIC, the flux is FORCE. A first-order scheme is recovered by setting \(\xi\equiv0\) and omitting any resulting second-order correction: reconstructed left/right values in each cell then coincide with the cell average, and the half-step predictor vanishes.
+
+\section{Exact Riemann solver for the Euler equations}
+\subsection{Four unknown intermediate quantities}
+For a Riemann problem with initial primitive states \((\rho_L,v_L,p_L)\) and \((\rho_R,v_R,p_R)\), the two intermediate states have common pressure \(p_*\) and velocity \(v_*\), but distinct densities \(\rho_{*L}\) and \(\rho_{*R}\). The acoustic waves on the two sides can each be a shock or a rarefaction, determined by comparing \(p_*\) with \(p_K\) (\(K=L,R\)). The solution method reduces the entire nonlinear Riemann problem to finding \(\boxed{p_*}\).
+
+\subsection{Rarefaction relations}
+For a smooth isentropic acoustic wave, \(p/\rho^\gamma=\mathrm{constant}\). In each acoustic characteristic family there is a Riemann invariant:
+\begin{equation}\label{eq:invariants}
+\boxed{v+\frac{2c}{\gamma-1}=\mathrm{constant}\quad\text{(left-going wave)},}
+\end{equation}
+\begin{equation}
+\boxed{v-\frac{2c}{\gamma-1}=\mathrm{constant}\quad\text{(right-going wave)}.}
+\end{equation}
+One way to derive these is to take the momentum and pressure equations in primitive form, restrict to an isentrope, and use \(\dd p=c^2\dd\rho\). Along a left acoustic integral curve, \(\dd v=-c\,\dd\rho/\rho\); since \(c\propto\rho^{(\gamma-1)/2}\), integration gives \(\dd v=-2\dd c/(\gamma-1)\). The right wave has the opposite sign.
+
+For a rarefaction from known state \(K\) to the star region,
+\begin{equation}\label{eq:raredens}
+\boxed{\rho_{*K}=\rho_K\left(\frac{p_*}{p_K}\right)^{1/\gamma},\quad
+c_{*K}=c_K\left(\frac{p_*}{p_K}\right)^{\frac{\gamma-1}{2\gamma}}.}
+\end{equation}
+The wave is a rarefaction if \(p_*\le p_K\). A left fan starts at speed \(v_L-c_L\) and ends at \(v_*-c_{*L}\). A right fan starts (on the star-state side) at \(v_*+c_{*R}\) and ends at \(v_R+c_R\).
+
+\subsection{Shock relations}
+Across a shock of speed \(S\), apply Rankine--Hugoniot to \(\rho\), \(\rho v\), \(E\):
+\begin{align}
+S(\rho_*-\rho_K)&=\rho_*v_*-\rho_Kv_K,\\
+S(\rho_*v_*-\rho_Kv_K)&=\rho_*v_*^2+p_*-\rho_Kv_K^2-p_K,\\
+S(E_*-E_K)&=(E_*+p_*)v_*-(E_K+p_K)v_K.
+\end{align}
+Eliminating the mass flux and using the ideal-gas EOS gives the shock Hugoniot relationship
+\begin{equation}\label{eq:shockdens}
+\boxed{\frac{\rho_{*K}}{\rho_K}=
+\frac{p_*/p_K+(\gamma-1)/(\gamma+1)}{(\gamma-1)(p_*/p_K)/(\gamma+1)+1}.}
+\end{equation}
+Shocks occur for \(p_*>p_K\). Their speeds are
+\begin{align}
+S_L&=v_L-c_L\sqrt{\frac{\gamma+1}{2\gamma}\frac{p_*}{p_L}+\frac{\gamma-1}{2\gamma}},\\
+S_R&=v_R+c_R\sqrt{\frac{\gamma+1}{2\gamma}\frac{p_*}{p_R}+\frac{\gamma-1}{2\gamma}}.
+\end{align}
+The speed on the left has a minus sign and that on the right a plus sign because the waves move in their respective characteristic families relative to the fluid.
+
+\subsection{Pressure functions and the one-dimensional root}
+Introduce, for each side \(K\in\{L,R\}\),
+\begin{equation}\label{eq:AB}
+A_K=\frac{2}{(\gamma+1)\rho_K},\quad B_K=\frac{\gamma-1}{\gamma+1}p_K,\quad c_K=\sqrt{\frac{\gamma p_K}{\rho_K}}.
+\end{equation}
+Define the \emph{wave curve} for trial pressure \(p>0\):
+\begin{equation}\label{eq:fk}
+\boxed{f_K(p)=\begin{cases}
+(p-p_K)\sqrt{\dfrac{A_K}{p+B_K}},&p>p_K\quad\text{(shock)},\\[1em]
+\dfrac{2c_K}{\gamma-1}\left[\left(\dfrac p{p_K}\right)^{\frac{\gamma-1}{2\gamma}}-1\right],&0<p\le p_K\quad\text{(rarefaction)}.
+\end{cases}}
+\end{equation}
+Each \(f_K\) gives the corresponding change in velocity as a function of pressure; both branches meet continuously at \(p=p_K\). Matching velocity across the contact leads to a single equation:
+\begin{equation}\label{eq:pstarroot}
+\boxed{F(p)=f_L(p)+f_R(p)+v_R-v_L=0,\qquad p=p_*.}
+\end{equation}
+After solving for \(p_*\), compute
+\begin{equation}\label{eq:vstar}
+\boxed{v_*=\frac12(v_L+v_R)+\frac12\bigl[f_R(p_*)-f_L(p_*)\bigr].}
+\end{equation}
+The unknown densities follow from \eqref{eq:raredens} or \eqref{eq:shockdens}; shock/fan speeds follow from the earlier formulas. The exact solution is therefore determined.
+
+\subsection{Newton--Raphson iteration with derivatives}
+The derivative of \eqref{eq:fk} is
+\begin{equation}\label{eq:fprime}
+\boxed{f_K'(p)=\begin{cases}
+\sqrt{\dfrac{A_K}{p+B_K}}\left[1-\dfrac{p-p_K}{2(p+B_K)}\right],&p>p_K,\\[1.0em]
+\dfrac1{\rho_Kc_K}\left(\dfrac p{p_K}\right)^{-\frac{\gamma+1}{2\gamma}},&0<p\le p_K.
+\end{cases}}
+\end{equation}
+Newton's iteration is
+\begin{equation}\label{eq:newton}
+p_{j+1}=p_j-\frac{F(p_j)}{f_L'(p_j)+f_R'(p_j)}.
+\end{equation}
+A simple positive starting estimate is
+\[
+p_0=\max\!\left(\epsilon_p,\frac{p_L+p_R}{2}-\frac{(v_R-v_L)(\rho_L+\rho_R)(c_L+c_R)}8\right),
+\]
+where \(\epsilon_p>0\) is a small positivity floor. This is a practical primitive-variable pressure estimate, not an exact formula. Use guarded Newton steps (damping or bisection fallback) for very strong shocks/expansions. Stop when, for instance,
+\[
+\frac{\abs{p_{j+1}-p_j}}{\max(p_{j+1},p_j,p_{\mathrm{scale}})}<\mathrm{tol},
+\]
+with a sensible pressure scale \(p_{\mathrm{scale}}\) and tolerance around \(10^{-10}\) to \(10^{-6}\), depending on required accuracy. Also check the residual \(\abs{F(p)}\) and cap the number of iterations.
+
+\begin{warningbox}
+A sufficiently strong expansion can produce a physical vacuum rather than \(p_*>0\). For an ideal gas the usual no-vacuum condition is
+\[
+v_R-v_L<\frac{2(c_L+c_R)}{\gamma-1}.
+\]
+At or beyond the opposite inequality, a conventional positive-pressure Newton solver is not applicable without a vacuum branch.
+\end{warningbox}
+
+\subsection{Sampling the exact solution at a given position and time}
+For output point \(x\) at \(t>0\), compute \(\xi=(x-x_0)/t\). Determine whether \(\xi\) lies to the left of all waves, in a left fan, in \(L_*\), in \(R_*\), in a right fan, or to the right of all waves. For a \emph{left} rarefaction fan,
+\begin{align}\label{eq:leftfan}
+v(\xi)&=\frac{2}{\gamma+1}\left(c_L+\frac{\gamma-1}{2}v_L+\xi\right),\\
+c(\xi)&=\frac{2}{\gamma+1}\left(c_L+\frac{\gamma-1}{2}(v_L-\xi)\right),\\
+\rho(\xi)&=\rho_L\left[\frac{c(\xi)}{c_L}\right]^{2/(\gamma-1)},\quad
+p(\xi)=p_L\left[\frac{c(\xi)}{c_L}\right]^{2\gamma/(\gamma-1)}.
+\end{align}
+For a \emph{right} rarefaction fan,
+\begin{align}\label{eq:rightfan}
+v(\xi)&=\frac{2}{\gamma+1}\left(-c_R+\frac{\gamma-1}{2}v_R+\xi\right),\\
+c(\xi)&=\frac{2}{\gamma+1}\left(c_R-\frac{\gamma-1}{2}(v_R-\xi)\right),\\
+\rho(\xi)&=\rho_R\left[\frac{c(\xi)}{c_R}\right]^{2/(\gamma-1)},\quad
+p(\xi)=p_R\left[\frac{c(\xi)}{c_R}\right]^{2\gamma/(\gamma-1)}.
+\end{align}
+If the sample is in the star region, use \((\rho_{*L},v_*,p_*)\) for \(\xi<v_*\), or \((\rho_{*R},v_*,p_*)\) for \(\xi>v_*\). At \(\xi=v_*\), either star state provides the same pressure and velocity; the density trace is discontinuous.
+
+\subsection{Exact Godunov flux for Euler}
+For a first-order Godunov scheme, call the exact Riemann solver with cell-average states \(\U_i\) and \(\U_{i+1}\), sample its state at \(\xi=0\), convert it to conserved variables and calculate \(\F\) there. For a higher-order method, the Riemann solver instead receives the two predicted interface states from MUSCL--Hancock. The same exact solver can also generate reference curves for every shock-tube test.
+
+\section{Approximate Euler Riemann solvers: HLL and HLLC}
+\subsection{Why approximate solvers are useful}
+The exact pressure-root calculation is nonlinear and iterative. A finite-volume simulation may need to solve millions of interface problems, especially in 2D or 3D. Approximate Riemann solvers trade some fidelity of individual waves for a fast, robust, conservative interface flux. They still obey the conservation jump relations across the approximate wave pattern.
+
+\subsection{HLL: the two-wave approximation}
+The Harten--Lax--van Leer (HLL) approximation assumes a single intermediate state \(\U_{\mathrm{HLL}}\) between two waves with estimated speeds \(S_L<0<S_R\). A simple choice is
+\begin{equation}\label{eq:hllspeeds}
+S_L=\min(v_L-c_L,v_R-c_R),\qquad
+S_R=\max(v_L+c_L,v_R+c_R).
+\end{equation}
+Other more accurate/robust wave-speed estimates exist. Conservation over the self-similar fan gives
+\begin{equation}\label{eq:hllstate}
+\U_{\mathrm{HLL}}=\frac{S_R\U_R-S_L\U_L-\F_R+\F_L}{S_R-S_L}.
+\end{equation}
+The HLL flux is
+\begin{equation}\label{eq:hll}
+\boxed{\widehat\F_{\mathrm{HLL}}=\begin{cases}
+\F_L,&S_L\ge0,\\[0.2em]
+\dfrac{S_R\F_L-S_L\F_R+S_LS_R(\U_R-\U_L)}{S_R-S_L},&S_L<0<S_R,\\[0.6em]
+\F_R,&S_R\le0.
+\end{cases}}
+\end{equation}
+HLL resolves the outer acoustic propagation but collapses the middle contact into one state, so density contacts can be substantially smeared.
+
+\subsection{HLLC: restoring the contact}
+The HLLC (HLL-Contact) approximation introduces two intermediate states separated by a middle wave \(S_M\), representing the contact. Assume pressure and normal velocity match across it. A standard contact-speed estimate is
+\begin{equation}\label{eq:sm}
+\boxed{S_M=
+\frac{p_R-p_L+\rho_Lv_L(S_L-v_L)-\rho_Rv_R(S_R-v_R)}
+{\rho_L(S_L-v_L)-\rho_R(S_R-v_R)}.}
+\end{equation}
+Define side-dependent star pressure
+\begin{equation}\label{eq:hllcstarpress}
+p_{*K}=p_K+\rho_K(S_K-v_K)(S_M-v_K),\quad K\in\{L,R\}.
+\end{equation}
+For consistent wave-speed estimates, the two computed contact pressures agree (up to rounding). From mass conservation,
+\begin{equation}\label{eq:hllcrho}
+\rho_{*K}=\rho_K\frac{S_K-v_K}{S_K-S_M}.
+\end{equation}
+The star momentum is \(m_{*K}=\rho_{*K}S_M\), and the total energy is
+\begin{equation}\label{eq:hllcenergy}
+E_{*K}=\frac{(S_K-v_K)E_K-p_Kv_K+p_{*K}S_M}{S_K-S_M}.
+\end{equation}
+Form \(\U_{*K}=(\rho_{*K},\rho_{*K}S_M,E_{*K})^T\). The flux is
+\begin{equation}\label{eq:hllc}
+\boxed{\widehat\F_{\mathrm{HLLC}}=\begin{cases}
+\F_L,&0\le S_L,\\
+\F_L+S_L(\U_{*L}-\U_L),&S_L\le0\le S_M,\\
+\F_R+S_R(\U_{*R}-\U_R),&S_M\le0\le S_R,\\
+\F_R,&S_R\le0.
+\end{cases}}
+\end{equation}
+The numerical wave pattern is not the exact physical wave pattern, but HLLC resolves moving and stationary contacts far better than two-wave HLL in many standard tests.
+
+\subsection{Consistency and positivity cautions}
+A physically reasonable flux should satisfy \(\widehat\F(\U,\U)=\F(\U)\). Test this numerically with a constant state. A robust solver also needs sensible positivity behaviour under its CFL bound. Strong shock problems, near vacuum, poor wave-speed estimates, and an aggressive high-order reconstruction can still cause negative \(p\) or \(\rho\). A practical implementation should detect these states, use a positivity-preserving fallback/limited update where necessary, and never take \(\sqrt{\gamma p/\rho}\) before checking validity.
+
+\section{From one dimension to two- and three-dimensional Euler flow}
+\subsection{Two-dimensional conservation equations}
+In two dimensions write the fluid velocity as \(\vv=(v_x,v_y)\), with conserved variables
+\begin{equation}\label{eq:2du}
+\U=\begin{pmatrix}\rho\\\rho v_x\\\rho v_y\\E\end{pmatrix},
+\qquad E=\rho\eps+\frac12\rho(v_x^2+v_y^2).
+\end{equation}
+The equations are
+\begin{equation}\label{eq:2deuler}
+\boxed{\U_t+\F(\U)_x+\G(\U)_y=\bm0,}
+\end{equation}
+where
+\begin{equation}\label{eq:2dflux}
+\F(\U)=\begin{pmatrix}
+\rho v_x\\ \rho v_x^2+p\\ \rho v_xv_y\\(E+p)v_x
+\end{pmatrix},\qquad
+\G(\U)=\begin{pmatrix}
+\rho v_y\\ \rho v_xv_y\\ \rho v_y^2+p\\(E+p)v_y
+\end{pmatrix}.
+\end{equation}
+The cross-terms \(\rho v_xv_y\) are the transport of one component of momentum by velocity in the other direction. For a perfect gas,
+\[
+p=(\gamma-1)\left[E-\frac{(\rho v_x)^2+(\rho v_y)^2}{2\rho}\right].
+\]
+
+\subsection{Multidimensional characteristic speeds}
+Consider variation in \(x\) only. There are now four primitive variables \((\rho,v_x,v_y,p)\), and the eigenvalues of the \(x\)-direction flux Jacobian are
+\begin{equation}\label{eq:2deigen}
+\boxed{v_x-c,\qquad v_x,\qquad v_x,\qquad v_x+c.}
+\end{equation}
+The duplicated middle eigenvalue corresponds to a density contact and a transverse-velocity (shear) wave, both advected at normal speed \(v_x\). For a general unit normal \(\nn\), the acoustic speeds are \(v_n\pm c\), with \(v_n=\vv\cdot\nn\). The middle modes move at \(v_n\). This is why a numerical face flux can often be computed by rotating variables into the face-normal direction, applying a 1D Riemann solver, and rotating back.
+
+\subsection{Unsplit finite-volume update in 2D}
+Let \(\avg{\U}_{i,j}\) be the average over a rectangular cell \(\Dx\Dy\). Integrating the PDE and applying a time-centred flux approximation gives
+\begin{equation}\label{eq:fv2d}
+\boxed{\begin{aligned}
+\avg{\U}_{i,j}^{n+1}=\avg{\U}_{i,j}^{n}
+&-\frac{\Dt}{\Dx}\Big(\widehat\F_{i+1/2,j}-\widehat\F_{i-1/2,j}\Big)\\
+&-\frac{\Dt}{\Dy}\Big(\widehat\G_{i,j+1/2}-\widehat\G_{i,j-1/2}\Big).
+\end{aligned}}
+\end{equation}
+The \(x\)-flux is formed from neighbouring states across vertical faces; the \(y\)-flux is formed across horizontal faces, using the \(y\)-direction physical flux \(\G\).
+
+\subsection{CFL restrictions in 2D}
+There is no single stability restriction independent of the scheme. A common sufficient \emph{unsplit} bound for a first-order monotone flux construction is
+\begin{equation}\label{eq:cfl2d}
+\Dt\left(\frac{\max_{i,j}(\abs{v_x}+c)}{\Dx}+
+\frac{\max_{i,j}(\abs{v_y}+c)}{\Dy}\right)\le C_{\CFL},
+\end{equation}
+for a method whose multidimensional stability theory supports that bound. One can equivalently select
+\[
+\Dt=C_{\CFL}\left(\frac{a_x}{\Dx}+\frac{a_y}{\Dy}\right)^{-1},
+\quad a_x=\max(\abs{v_x}+c),\quad a_y=\max(\abs{v_y}+c).
+\]
+Checking only \(\Dt\le\Dx/a_x\) and \(\Dt\le\Dy/a_y\) can be too permissive for an unsplit scheme because waves propagate in both directions during a step.
+
+\subsection{Dimensional (operator) splitting}
+Write \(\U_t=(L_x+L_y)\U\), where \(L_x\U=-\F(\U)_x\) and \(L_y\U=-\G(\U)_y\). A first-order Godunov-type splitting advances one direction and then the other:
+\begin{equation}\label{eq:split}
+\U^{n+1}=S_y(\Dt)S_x(\Dt)\U^n.
+\end{equation}
+Because the directional operators do not generally commute, the order produces splitting error. A symmetric \emph{Strang} composition is
+\begin{equation}\label{eq:strang}
+\boxed{\U^{n+1}=S_x(\Dt/2)S_y(\Dt)S_x(\Dt/2)\U^n,}
+\end{equation}
+which is second-order in the splitting for sufficiently smooth solutions and sufficiently accurate sub-solvers. Alternating the order across steps can also reduce directional bias. Each directional update still needs its own stability control, appropriate reconstruction and correctly applied boundary conditions. Higher-order schemes must evaluate time-dependent cross-direction effects carefully if they are to preserve their overall temporal order.
+
+\subsection{Extension to three dimensions}
+For \(\vv=(v_x,v_y,v_z)\), the conserved vector contains five components:
+\[
+\U=(\rho,\rho v_x,\rho v_y,\rho v_z,E)^T,\qquad
+E=\rho\eps+\half\rho(v_x^2+v_y^2+v_z^2).
+\]
+The PDE becomes \(\U_t+\F_x+\G_y+\bm H_z=\bm0\). In any spatial direction the eigenvalues are \(v_n-c\), \(v_n\) (threefold), and \(v_n+c\). The three middle fields represent contact/entropy plus two shear components. In 3D, data storage, cache locality, parallelism and the cost of repeated Riemann solves become major implementation concerns.
+
+\section{Practical workbook: tests, expected answers and debugging}
+This section follows the supplied Practical 1--4 sheets, then extends to the archived Practical 5--6 instructions. It is a guide to implementing and \emph{validating} a solver, not a substitute for running the numerical experiments.
+
+\subsection{Practical 1: first finite-difference advection solver}
+Solve \(u_t+a u_x=0\) on \(x\in[0,1]\), initially \(t\in[0,1]\), with \(N=100\) cells (\(\Dx=0.01\)). Initial conditions are
+\begin{equation}\label{eq:pr1}
+u_0(x)=\sin(2\pi x),\qquad
+u_0(x)=\begin{cases}1,&0.25\le x\le0.75,\\0,&\text{otherwise}.\end{cases}
+\end{equation}
+Compare forward, backward and centred spatial differences with forward Euler in time. At \(a=1\), FTBS is the correct upwind choice. At \(a=-1\), FTFS is the correct upwind choice. At \(a=0.5\) or \(a=2\), alter \(\Dt\) to hold \(\abs C\) fixed; merely keeping the same \(\Dt\) changes the stability and diffusion. For periodic data, the analytic solution is \(u_0((x-at)\bmod1)\).
+
+\begin{worked}
+At \(a=1\), \(N=100\), \(C=0.9\), use \(\Dt=0.009\), so \(\nu_{\mathrm{num}}=a\Dx(1-C)/2=0.0005\) for the upwind method. Doubling \(N\) at fixed \(C\) halves \(\Dx\) and hence roughly halves this numerical diffusion. At \(C=1\), first-order upwind is exact for translation by integral cell steps.
+\end{worked}
+
+\subsection{Practical 2: stable schemes and error measurement}
+Make the advection solver accept number of cells, speed, final time, scheme and initial data. Use periodic boundaries; remember Warming--Beam needs two cells upstream. The supplied tests use \(C_{\CFL}=0.8\), \(a=1\), and
+\begin{equation}\label{eq:pr2}
+u_0(x)=e^{-8x^2}\quad(-1\le x\le1),\qquad
+u_0(x)=\begin{cases}1,&0.3\le x\le0.7,\\0,&\text{otherwise}.\end{cases}
+\end{equation}
+Plot at \(t=1\) and \(t=10\) with \(N=80\) initially, and check \(a<0\) and \(C=1\). When comparing after one or more periods, shift plotted coordinates or use periodic wrapping so the exact and numerical profiles align.
+
+The pointwise error is \(e_i=u(x_i,t_n)-u_i^n\). A standard discrete \(L^1\) error is
+\begin{equation}\label{eq:l1}
+E_1(N)=\Dx\sum_{i=1}^N\abs{u(x_i,t_n)-u_i^n}.
+\end{equation}
+Repeat with \(N=100,200,400,800,1600\). Estimate the observed order by
+\begin{equation}\label{eq:rate}
+\boxed{p_{\mathrm{obs}}=\frac{\log[E_1(N)/E_1(2N)]}{\log2}.}
+\end{equation}
+For smooth data away from boundary problems, first-order schemes should give \(p_{\mathrm{obs}}\approx1\); genuinely second-order schemes can give \(p_{\mathrm{obs}}\approx2\). At discontinuities the \(L^1\) order often degrades, so do not extrapolate a smooth-solution error theorem to a square pulse.
+
+\subsection{Practical 3: scalar finite-volume solvers}
+Implement \eqref{eq:fv} using LF, Richtmyer, FORCE and Godunov interface fluxes. First verify all four on advection before substituting Burgers \(f(u)=\half u^2\). Switch to transmissive ghost cells for shocks and rarefactions. The four prescribed tests include:
+\begin{enumerate}[label=\textbf{Test \arabic*:},leftmargin=*]
+\item \emph{Burgers shock:} \(u_L=2\), \(u_R=1\), \(x_0=0.5\), domain \([0,1]\), final time \(0.2\). Analytic shock position: \(x=0.8\).
+\item \emph{Burgers rarefaction:} \(u_L=1\), \(u_R=2\), \(x_0=0.5\), domain \([0,1]\), final time \(0.2\). Analytic fan occupies \([0.7,0.9]\).
+\item \emph{Composite test:} domain \([0,1.5]\), final time \(1.5\), with
+\[
+u_0(x)=\begin{cases}-0.5,&x\le0.5,\\1,&0.5<x\le1,\\0,&x>1.\end{cases}
+\]
+Here a rarefaction emerges from \(x=0.5\) and a shock initially emerges from \(x=1\); over time they can interact.
+\item \emph{Smooth sinusoidal compression:} \(u_0(x)=\cos(2\pi x)\) on \([0,1]\). Since \(u_0'(x)=-2\pi\sin(2\pi x)\), the earliest shock time is \(t_s=1/(2\pi)\approx0.1592\), before boundary complications if a suitable final time is chosen.
+\end{enumerate}
+For the composite test, check that the initial left jump \(-0.5\to1\) creates a rarefaction, while the right jump \(1\to0\) creates a shock with initial speed \(0.5\).
+
+\subsection{Practical 4: FORCE for Euler}
+Store \(\U=(\rho,m,E)^T\), supply primitive-to-conservative and inverse conversions, and replace the scalar Burgers flux by \eqref{eq:conserved}. Use transmissive boundaries, \(\gamma=1.4\), and a typical \(C_{\CFL}=0.8\).
+
+\paragraph{Four simple debugging cases.}
+The sheet recommends \(N=100\), \(t_{\mathrm{final}}=0.5\):
+\begin{enumerate}[label=(\arabic*)]
+\item Uniform \((\rho,v,p)=(1,0,1)\): no change.
+\item Uniform \((\rho,v,p)=(2,1,3)\): no change, although matter is moving, because every spatial flux is identical.
+\item \(x\le0.5\): \((1,0,1)\); \(x>0.5\): \((0.1,0,1)\). This is a stationary contact, so \(p\) and \(v\) should remain constant. A diffusive scheme may smear the density jump despite the exact solution being stationary.
+\item \(x\le0.25\): \((1,1,1)\); \(x>0.25\): \((0.1,1,1)\). The only wave is a contact moving at \(v=1\), so at \(t=0.5\) it reaches \(x=0.75\).
+\end{enumerate}
+
+\paragraph{Five standard Euler shock tubes (the supplied Toro tests).}
+Every test uses the domain \(x\in[0,1]\) with a discontinuity at \(x_0=0.5\), \(\gamma=1.4\), and the final times shown. All entries are \emph{primitive} variables, not conserved energies.
+\begin{center}\small
+\begin{tabular}{@{}c r r r r r r r@{}}\toprule
+Test & \(\rho_L\)&\(v_L\)&\(p_L\)&\(\rho_R\)&\(v_R\)&\(p_R\)&\(t_f\)\\\midrule
+1&1.0&0.0&1.0&0.125&0.0&0.1&0.250\\
+2&1.0&-2.0&0.4&1.0&2.0&0.4&0.150\\
+3&1.0&0.0&1000.0&1.0&0.0&0.01&0.012\\
+4&1.0&0.0&0.01&1.0&0.0&100.0&0.035\\
+5&5.99924&19.5975&460.894&5.99242&-6.19633&46.0950&0.035\\
+\bottomrule\end{tabular}
+\end{center}
+Test 1 is the classical Sod problem. Test 2 produces a strong expansion and is challenging for positivity. Tests 3--4 have extreme pressure ratios in opposite directions; test 5 has very large velocities and pressures. Compare \(N=100,200,400,800\) and higher where useful. Plot \(\rho\), \(v\) and \(p\), not merely density; the energy/pressure conversion may be wrong even when density seems plausible.
+
+\subsection{Practical 5 (archive): SLIC and limiters for Euler}
+Use the FORCE code from Practical 4. Add slope reconstruction, half-step evolution and the FORCE interface flux on predicted boundary states, as in \eqref{eq:reconstruct}--\eqref{eq:slic}. Start with Minbee, then try the other limiters. Repeat all five shock tubes, but avoid creating hundreds of nearly identical plots: compare a representative set of schemes, variables and resolutions. A stable high-resolution result should sharpen contacts/shocks and reduce smooth-region errors relative to basic FORCE.
+
+Useful debugging sequence:
+\begin{enumerate}[label=\arabic*.]
+\item Force every limiter to zero. The code should reduce to the existing first-order FORCE solver.
+\item Re-run uniform states and stationary/moving contact problems.
+\item Inspect states after \emph{one} step rather than only at the final time.
+\item Check that \(\rho\), \(p\) remain positive after reconstruction and prediction.
+\item Validate each component of conserved-to-primitive conversion independently.
+\item If a limiter destabilises a strong test, reduce \(C_{\CFL}\), use a more cautious limiter or a local first-order fallback.
+\end{enumerate}
+
+\subsection{Practical 6 (archive): exact Euler Riemann solver}
+Write a function accepting \((\rho_L,v_L,p_L)\), \((\rho_R,v_R,p_R)\), \(\gamma\), \(x_0\), \(t\), and a set of sample positions. First implement \(f_K(p)\) and \(f_K'(p)\), then a guarded Newton solver for \(p_*\). Verify the pressure root before implementing the remaining wave states. Next calculate \(v_*\), \(\rho_{*L}\), \(\rho_{*R}\), shock speeds or rarefaction-head/tail speeds, then sample the exact profile at each cell centre. At \(t=0\), return the initial discontinuity exactly rather than dividing by zero in \(\xi=(x-x_0)/t\). When integrated into a Godunov code, the same routine need only return the single state on \(\xi=0\) for each interface.
+
+\subsection{Conservation, stability and error diagnostics}
+A correct code should routinely output the following diagnostics:
+\begin{align*}
+\text{Total mass:}\quad&M^n=\Dx\sum_i\rho_i^n,\\
+\text{Total momentum:}\quad&P^n=\Dx\sum_i(\rho v)_i^n,\\
+\text{Total energy:}\quad&\mathcal E^n=\Dx\sum_i E_i^n,\\
+\text{Minimum density:}\quad&\rho_{\min}^n=\min_i\rho_i^n,\\
+\text{Minimum pressure:}\quad&p_{\min}^n=\min_i p_i^n.
+\end{align*}
+The first three are only constant when appropriate boundary fluxes vanish or cancel; for transmissive shock-tube boundaries, they may change as waves leave the domain. To test the conservative telescoping identity more generally, compare each change with the net flux through the computational boundaries. Monitor \(\Dt\), \(t_n\), the number of steps, and NaN/Inf values.
+
+\subsection{A general-purpose finite-volume time-stepping algorithm}
+The following is schematic pseudocode. The function \texttt{numericalFlux} can select LF, Richtmyer, FORCE, exact Godunov, HLL, HLLC or SLIC/MUSCL--Hancock. A high-order method must construct reconstructed states and perform its predictor before face fluxes are calculated.
+\begin{lstlisting}[language=C++,caption={Conservative explicit finite-volume update (schematic).}]
+while (time < finalTime) {
+    applyBoundaryConditions(U);
+    double maxSpeed = 0.0;
+    for (int i = first; i <= last; ++i) {
+        auto W = conservedToPrimitive(U[i]);
+        double c = sqrt(gamma * W.p / W.rho);
+        maxSpeed = max(maxSpeed, abs(W.v) + c);
+    }
+    double dt = CFL * dx / maxSpeed;
+    dt = min(dt, finalTime - time);
+    // Reconstruct and predict interface states if high order.
+    for (int face = first - 1; face <= last; ++face)
+        flux[face] = numericalFlux(leftState(face),
+                                   rightState(face), dx, dt);
+    for (int i = first; i <= last; ++i)
+        Unew[i] = U[i] - (dt/dx) * (flux[i] - flux[i-1]);
+    U.swap(Unew);
+    time += dt;
+}
+\end{lstlisting}
+This skeleton omits implementation-specific array types, zero-speed handling, positivity checks, and reconstruction details. Do not use it unmodified as production-quality C++.
+
+\section{Worked mathematical questions and exam-style derivations}
+\subsection{Question 1: recover material-density evolution}
+Starting with \(\rho_t+\nabla\cdot(\rho\vv)=0\), the divergence product rule is
+\[\nabla\cdot(\rho\vv)=\vv\cdot\nabla\rho+\rho\nabla\cdot\vv.\]
+Hence \(\rho_t+\vv\cdot\nabla\rho=-\rho\nabla\cdot\vv\), or \(D\rho/Dt=-\rho\nabla\cdot\vv\). If an incompressible particle keeps its density, \(D\rho/Dt=0\Rightarrow\nabla\cdot\vv=0\) for positive density.
+
+\subsection{Question 2: identify the stable one-sided advection scheme}
+Suppose \(a=-2\), \(\Dx=0.02\), and \(\Dt=0.008\). The signed Courant number is \(C=a\Dt/\Dx=-0.8\). Since information travels right-to-left, choose \emph{forward} space differencing:
+\[
+u_i^{n+1}=u_i^n-C(u_{i+1}^n-u_i^n)=0.2u_i^n+0.8u_{i+1}^n.
+\]
+The new value is a convex combination of existing values; no new extrema can be created by this scalar update.
+
+\subsection{Question 3: derive LF in flux form}
+Take \(\widehat f_{i+1/2}=\half(f_i+f_{i+1})-\Dx(u_{i+1}-u_i)/(2\Dt)\). Then
+\begin{align*}
+\widehat f_{i+1/2}-\widehat f_{i-1/2}
+&=\frac12(f_{i+1}-f_{i-1})
+-\frac{\Dx}{2\Dt}(u_{i+1}-2u_i+u_{i-1}),\\
+u_i^{n+1}
+&=\frac12(u_{i+1}+u_{i-1})-\frac{\Dt}{2\Dx}(f_{i+1}-f_{i-1}).
+\end{align*}
+For \(f(u)=au\), this is precisely \eqref{eq:lfdifference}.
+
+\subsection{Question 4: locate a Burgers shock}
+Initial states are \(u_L=3\), \(u_R=-1\), \(x_0=0.2\). The speed is
+\[
+S=\frac{f(-1)-f(3)}{-1-3}
+=\frac{0.5-4.5}{-4}=1.
+\]
+The shock position at \(t=0.3\) is \(x_s=0.2+0.3=0.5\). The characteristic speeds are 3 and \(-1\), so \(3>S>-1\); it is an admissible compressive shock.
+
+\subsection{Question 5: calculate Euler conserved data from primitive data}
+Take \(\gamma=1.4\), \((\rho,v,p)=(1,2,1)\). Then \(m=\rho v=2\) and
+\[
+E=\frac p{\gamma-1}+\frac12\rho v^2=\frac1{0.4}+2=4.5.
+\]
+Thus \(\U=(1,2,4.5)^T\) and \(\F(\U)=(2,5,11)^T\), since \(\rho v^2+p=4+1=5\) and \((E+p)v=(4.5+1)2=11\). The sound speed is \(c=\sqrt{1.4}\approx1.1832\), so the three eigenvalues are approximately \(0.8168,2,3.1832\).
+
+\subsection{Question 6: which Euler wave does a pure density jump excite?}
+Suppose both states have equal \(p\) and \(v\), but distinct \(\rho\). By \eqref{eq:contact}, a contact discontinuity satisfies precisely these conditions. It propagates at \(S=v\), with no acoustic pressure jump. If \(v=0\), the discontinuity is stationary. HLL may smear it because it lacks an explicitly resolved middle contact; HLLC should capture it more sharply.
+
+\subsection{Question 7: estimate the multidimensional time step}
+Consider \(\Dx=\Dy=0.01\) with global maximum \(\abs{v_x}+c=3\), \(\abs{v_y}+c=4\), and \(C_{\CFL}=0.8\). For a scheme using the summed-rate 2D bound, choose
+\[
+\Dt\le \frac{0.8}{3/0.01+4/0.01}=\frac{0.8}{700}\approx1.143\times10^{-3}.
+\]
+The separate one-direction estimates (\(0.8\times0.01/3\) and \(0.8\times0.01/4\)) are both larger and may not bound the combined unsplit update.
+
+\subsection{Question 8: prove that the reconstructed slope preserves cell average}
+From \eqref{eq:reconstruct}, for a cell centred at \(x_i\),
+\begin{align*}
+\frac1\Dx\int_{x_i-\Dx/2}^{x_i+\Dx/2}u_i(x)\,\dd x
+&=\frac1\Dx\int\left[\avg u_i+\frac{x-x_i}{\Dx}\Delta_i\right]\,\dd x\\
+&=\avg u_i+\frac{\Delta_i}{\Dx^2}\int_{-\Dx/2}^{\Dx/2}z\,\dd z
+=\avg u_i.
+\end{align*}
+The linear perturbation integrates to zero by symmetry. Reconstruction changes the distribution \emph{inside} the cell, not its stored conserved content.
+
+\section{One-page formula summary}
+\begin{keybox}[title={Core equations and updates}]
+\begin{align*}
+\text{Conservation law:}\quad&\U_t+\F(\U)_x=0.\\
+\text{Finite-volume update:}\quad&\avg{\U}_i^{n+1}=\avg{\U}_i^n-\frac{\Dt}{\Dx}(\widehat\F_{i+1/2}-\widehat\F_{i-1/2}).\\
+\text{Rankine--Hugoniot:}\quad&S\jump\U=\jump{\F(\U)}.\\
+\text{Scalar CFL:}\quad&\Dt\le C_{\CFL}\frac{\Dx}{\max\abs{f'(u)}}.\\
+\text{Euler flux:}\quad&\F(\U)=\begin{pmatrix}\rho v\\\rho v^2+p\\(E+p)v\end{pmatrix}.\\
+\text{EOS:}\quad&p=(\gamma-1)\left(E-\half\rho v^2\right).\\
+\text{Sound speed:}\quad&c=\sqrt{\gamma p/\rho}.\\
+\text{Euler eigenvalues:}\quad&v-c,\ v,\ v+c.\\
+\text{Euler CFL:}\quad&\Dt\le C_{\CFL}\Dx/\max_i(\abs{v_i}+c_i).\\
+\text{LF:}\quad&\widehat\F_{\mathrm{LF}}=\half(\F_L+\F_R)-\frac{\Dx}{2\Dt}(\U_R-\U_L).\\
+\text{Richtmyer:}\quad&\U^{1/2}=\half(\U_L+\U_R)-\frac{\Dt}{2\Dx}(\F_R-\F_L),\\
+&\widehat\F_{\mathrm{RI}}=\F(\U^{1/2}).\\
+\text{FORCE:}\quad&\widehat\F_{\mathrm{FORCE}}=\half(\widehat\F_{\mathrm{LF}}+\widehat\F_{\mathrm{RI}}).\\
+\text{SLIC:}\quad&\text{slope reconstruction}\to\text{half-step predictor}\to\text{FORCE}.\\
+\text{MUSCL--Hancock:}\quad&\text{slope reconstruction}\to\text{half-step predictor}\to\text{Riemann flux}.\\
+\text{Exact Euler RP:}\quad&f_L(p_*)+f_R(p_*)+v_R-v_L=0.\\
+\text{2D Euler:}\quad&\U_t+\F(\U)_x+\G(\U)_y=0.
+\end{align*}
+\end{keybox}
+
+\section{Common conceptual mistakes and how to avoid them}
+\begin{enumerate}[leftmargin=*,label=\textbf{\arabic*.}]
+\item \textbf{Confusing \(u\) with \(v\).} For scalar advection and Burgers, \(u\) is the scalar variable. The course uses \(v\) for fluid velocity when writing Euler equations. Textbooks may use \(u\) for that same velocity: translate the notation, not the physics.
+\item \textbf{Forgetting why there is a \(1/2\).} Both \(\half\rho v^2\) (kinetic energy) and \(\half u^2\) (Burgers flux) are required. The \(1/2\) may be hidden when the term is incorporated into \(E\) or differentiated.
+\item \textbf{Misreading the subscript \(s\).} In \((\partial p/\partial\rho)_s\), \(s\) specifies fixed entropy; it does not mean a new unknown to differentiate.
+\item \textbf{Thinking incompressibility implies \(\nabla\rho=0\) in every model.} Material incompressibility is \(D\rho/Dt=0\); in a constant-density fluid this indeed enforces \(\nabla\cdot\vv=0\), but variable-density flows require more care.
+\item \textbf{Using pressure instead of total energy as the third stored variable.} The conservative Euler state is \((\rho,\rho v,E)\). Pressure is obtained using the EOS, not transported directly by the conservative Euler update.
+\item \textbf{Choosing \(\Dt\) from \(\abs v\) alone.} Sound waves can move faster than fluid transport; use \(\abs v+c\).
+\item \textbf{Assuming consistency proves stability.} A centred difference can be a consistent approximation yet diverge when coupled to forward Euler.
+\item \textbf{Equating cell averages and point samples at discontinuities.} Finite volume methods store integrals/averages. Second-order reconstructed interface states are different objects.
+\item \textbf{Recomputing the same face flux independently with inconsistent formulas.} Shared interface fluxes must agree for adjacent cells to conserve the integral quantities.
+\item \textbf{Applying nonlinear smooth-solution derivatives across a shock.} Use the integral conservation law and Rankine--Hugoniot, not \(u_t+f'(u)u_x=0\) pointwise at the jump.
+\item \textbf{Treating every jump as a shock.} For convex Burgers flux, \(u_L>u_R\) generates a shock, whereas \(u_L<u_R\) generates a rarefaction.
+\item \textbf{Expecting one limiter to solve every problem.} Limiters balance sharpness, smooth accuracy and robustness differently; very strong shock tubes can expose deficiencies.
+\end{enumerate}
+
+\section{Source coverage and reading guide}
+\subsection*{What was covered from the supplied ZIP?}
+\begin{itemize}[leftmargin=*]
+\item \textbf{Current 2026 Lecture 1:} continuum hierarchy, Navier--Stokes limits, hyperbolicity, grids, differences and early advection tests (Sections 1--4).
+\item \textbf{Current 2026 Lecture 2:} domain of dependence, von Neumann stability, CFL, upwinding, Lax--Friedrichs, Lax--Wendroff, Warming--Beam and modified equations, conservation, FV fluxes and FORCE (Sections 5--6).
+\item \textbf{Current 2026 Lecture 3:} characteristics, advection/Burgers Riemann problems, shocks and rarefactions, Godunov, Euler derivation and ideal-gas closure (Sections 3, 7--8).
+\item \textbf{Current 2026 Lecture 4:} Euler/FORCE, Euler wave types, TVD, FLIC, slope limiters and SLIC (Section 9).
+\item \textbf{Current 2026 Lecture 5:} sound speed, primitive Jacobian and characteristic fields, exact Euler Riemann problem, MUSCL--Hancock and HLL/HLLC (Sections 8, 10--11).
+\item \textbf{Archived 2024--25 Lecture 6 and 2023 Lecture 7:} 2D/3D Euler, shear waves, split versus unsplit discretisation and practical multidimensional issues (Section 12).
+\item \textbf{Current Practicals 1--4 and archived Practicals 5--6:} reproducible initial conditions, expected exact results, solver sequence, error measures, SLIC diagnostics and exact Riemann implementation (Section 13).
+\end{itemize}
+The older lecture and practical files are highly repetitive across years, so repeated versions have been treated as corroborating material rather than separate topics. Handwritten archives are marked as potentially containing typos in the ZIP; equations here were independently re-derived or reconciled with the lecture and practical materials where possible.
+
+\subsection*{Further reading}
+The supplied slides and practical sheets frequently refer to E. F. Toro, \emph{Riemann Solvers and Numerical Methods for Fluid Dynamics}, for detailed Euler shock-tube solutions, limiter conventions and the Riemann-solver derivations. The underlying methods are also standard topics in R. J. LeVeque, \emph{Finite Volume Methods for Hyperbolic Problems}. These books provide background and alternative notation; the contents above are written as independent explanations rather than reproductions of either text.
+
+\vfill
+\begin{center}\small\emph{End of complete notes.}\end{center}
+\end{document}
